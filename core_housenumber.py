@@ -4003,9 +4003,30 @@ def hau_kiem_thu_tu_theo_tiep_giap(
 
 LOAI_POLYGON = ("Polygon", "MultiPolygon")
 LOAI_TIM = ("LineString", "MultiLineString")
+# Thua dang diem (1 diem/can nha): xu ly nhu vong tron nho ban kinh nay (m),
+# ket qua tra lai dung hinh hoc diem goc.
+LOAI_DIEM = ("Point", "MultiPoint")
+BAN_KINH_DIEM_M = 0.5
 KIEU_POLYGON = "polygon"
 KIEU_TIM = "tim"
 KIEU_LAN = "lan"
+
+
+def la_thua_diem(geometries):
+    """Mask (numpy) cac thua la Point/MultiPoint."""
+    return gpd.GeoSeries(geometries).geom_type.isin(LOAI_DIEM).to_numpy()
+
+
+def vung_cho_thua_diem(table):
+    """Ban sao cua lop thua, thua diem doi thanh vong tron BAN_KINH_DIEM_M de tinh nhu polygon."""
+    diem = la_thua_diem(table.geometry)
+    if not diem.any():
+        return table
+    table = table.copy()
+    geoms = table.geometry.to_numpy().copy()
+    geoms[diem] = shapely.buffer(geoms[diem], BAN_KINH_DIEM_M, quad_segs=8)
+    table[table.geometry.name] = geoms
+    return table
 
 # Dau mut hai doan tim cung tuyen lech <= nguong nay (m) duoc coi la noi nhau.
 TIM_DUNG_SAI_NOI_M = 0.10
@@ -4546,6 +4567,11 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
 
     kiem_tra_he_toa_do(houses, roads)
 
+    # Thua diem: tinh tren vong tron nho, cuoi ham tra lai diem goc.
+    diem_goc = houses.geometry.where(la_thua_diem(houses.geometry))
+    houses = vung_cho_thua_diem(houses)
+    houses["_diemGoc"] = diem_goc
+
     from alley_numbering import prepare_alleys, number_alley, format_house_numbers
 
     if alley_contexts is None:
@@ -5042,9 +5068,14 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
 
     out = pd.concat(results, ignore_index=True)
 
+    co_diem = out["_diemGoc"].notna()
+    if co_diem.any():
+        out.loc[co_diem, "geometry"] = out.loc[co_diem, "_diemGoc"]
+
     drop_cols = [
         c
         for c in [
+            "_diemGoc",
             "_khoa",
             "_cumThua",
             "_manhDuong",

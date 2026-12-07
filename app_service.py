@@ -31,11 +31,14 @@ from core_housenumber import (
     KIEU_LAN,
     KIEU_POLYGON,
     KIEU_TIM,
+    LOAI_DIEM,
     LOAI_POLYGON,
     LOAI_TIM,
     TIM_DUNG_SAI_NOI_M,
     TIM_RAU_TOI_DA_M,
     _bac_dinh,
+    la_thua_diem,
+    vung_cho_thua_diem,
     kieu_hinh_hoc_tuyen,
     kiem_tra_he_toa_do,
     phan_tich_tim_duong,
@@ -116,6 +119,8 @@ def mo_ta_kieu_lop(path, layer=None):
         return "Polygon"
     if "LineString" in geometry_type:
         return "Polyline (tim đường)"
+    if "Point" in geometry_type:
+        return "Point (điểm nhà)"
     return geometry_type
 
 
@@ -510,12 +515,12 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None):
         f"{len(selected_h):,} thửa · {len(selected_r):,} đối tượng đường · {len(common):,} giá trị chung",
         f"{report['matched_count']:,}/{len(selected_h):,} thửa có tuyến tương ứng.",
     ]
-    for table, keys, label, types in ((selected_h, house_keys, "Thửa", LOAI_POLYGON),
+    for table, keys, label, types in ((selected_h, house_keys, "Thửa", LOAI_POLYGON + LOAI_DIEM),
                                       (selected_r, road_keys, "Đường", LOAI_POLYGON + LOAI_TIM)):
         empty = table.geometry.isna() | table.geometry.is_empty
         wrong = ~empty & ~table.geometry.geom_type.isin(types)
         invalid = ~empty & ~table.geometry.is_valid
-        type_text = ("Polygon/MultiPolygon" if label == "Thửa"
+        type_text = ("Polygon/MultiPolygon hoặc Point" if label == "Thửa"
                      else "Polygon/MultiPolygon hoặc LineString/MultiLineString")
         for count, message in ((int(empty.sum()), "hình học rỗng"),
                                (int(wrong.sum()), f"hình học không phải {type_text}"),
@@ -525,6 +530,15 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None):
         blanks = int(keys.map(lambda key: key == ("", "")).sum())
         if blanks:
             report["warnings"].append(f"{label}: {blanks:,} giá trị đối chiếu trống.")
+    diem = la_thua_diem(selected_h.geometry)
+    if diem.any() and selected_h.geometry.geom_type.isin(LOAI_POLYGON).any():
+        report["errors"].append(
+            f"Thửa: lớp thửa lẫn {int(diem.sum()):,} điểm và polygon; mỗi lớp thửa chỉ được dùng một kiểu "
+            "(toàn polygon hoặc toàn điểm).")
+    elif diem.any():
+        report["details"].append(f"Thửa dạng điểm: {int(diem.sum()):,} điểm (mỗi điểm là một căn nhà).")
+    # Thửa điểm được kiểm tra như vòng tròn nhỏ quanh điểm (giống lúc đánh số).
+    selected_h = vung_cho_thua_diem(selected_h)
     unmatched = set(house_keys) - set(road_keys) - {("", "")}
     if unmatched:
         examples = "; ".join(" › ".join(part for part in key if part) for key in sorted(unmatched)[:5])
@@ -633,7 +647,10 @@ def chuan_hoa_truong_dau_ra(out):
         index=out.index, crs=out.crs)
     out["toaDoX"] = _dien_cho_trong(out["toaDoX"], diem.x, 3)
     out["toaDoY"] = _dien_cho_trong(out["toaDoY"], diem.y, 3)
-    out["dienTich"] = _dien_cho_trong(out["dienTich"], out.geometry.area, 1)
+    if la_thua_diem(out.geometry).all():
+        pass  # Thửa điểm không có diện tích hình học: giữ nguyên dienTich của nguồn.
+    else:
+        out["dienTich"] = _dien_cho_trong(out["dienTich"], out.geometry.area, 1)
     geometry = out.geometry.name
     rest = [c for c in out.columns if c not in TRUONG_THUA_DAU_RA and c != geometry]
     return out[TRUONG_THUA_DAU_RA + rest + [geometry]]
@@ -728,7 +745,8 @@ def danh_dau_can_ra_soat(out, roads, hierarchical):
                 continue
             nga = road_geoms[pos].intersection(tuyen[key].buffer(MAT_GIAP_DUNG_SAI_M))
             if (not nga.is_empty and parcel.distance(nga) <= d_minh + d_khac + GOC_NGA_M
-                    and _do_dai_mat_giap(parcel, road_geoms[pos], d_khac) >= GOC_MAT_TIEN_M):
+                    and (parcel.geom_type in LOAI_DIEM
+                         or _do_dai_mat_giap(parcel, road_geoms[pos], d_khac) >= GOC_MAT_TIEN_M)):
                 ly_do[i].append(f"Thửa góc, giáp cả {ten[road_keys.iloc[pos]]}")
                 break
     return pd.Series(["; ".join(items) for items in ly_do], index=out.index, dtype="object")
