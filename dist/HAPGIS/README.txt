@@ -4,7 +4,7 @@ CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 ============================================================
 
 1. CHỨC NĂNG
-- Đọc dữ liệu ranh thửa và đường giao thông.
+- Đọc dữ liệu ranh thửa (polygon) hoặc điểm nhà (point) và đường giao thông.
 - Hỗ trợ File Geodatabase (.gdb), Shapefile (.shp), GeoPackage (.gpkg) và GeoJSON.
 - Cửa sổ chọn tuyến riêng có tìm kiếm, con lăn chuột, bộ lọc nhanh và danh sách checkbox.
 - Dữ liệu cũ hiển thị phẳng mỗi tenDuong một dòng; schema tenHem hiển thị đúng cây đường cha–hẻm.
@@ -34,7 +34,8 @@ CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 - Khóa tuyến là cặp (tenDuong, tenHem), nên Hẻm 1 của hai đường cha không bị nhập chung.
 - Tool chuẩn hóa Unicode, bỏ khoảng trắng đầu/cuối và không phân biệt hoa/thường.
   Tool vẫn phân biệt dấu, chính tả và khoảng trắng bên trong.
-- Thửa cần là Polygon/MultiPolygon hợp lệ, không rỗng.
+- Thửa là Polygon/MultiPolygon (ranh thửa) hoặc Point (mỗi căn nhà một điểm), hợp lệ, không rỗng.
+  Mỗi lớp thửa chỉ dùng một kiểu: toàn polygon hoặc toàn điểm. Xem mục THỬA DẠNG ĐIỂM bên dưới.
 - Đường chính có thể là polygon mặt đường (Polygon/MultiPolygon) hoặc polyline tim đường
   (LineString/MultiLineString, chế độ thử nghiệm). Tool tự nhận kiểu theo từng tuyến và hiển thị
   kiểu layer sau khi chọn; mỗi tuyến chỉ được dùng một kiểu.
@@ -160,6 +161,21 @@ Hẻm thông hai đường (hai đầu đều chạm đường lớn) - miệng 
        tương đương (≤ 2 lần khoảng cách + 2 m) thì bị chặn.
   Cả hai đầu cùng chạm một đường cha ghi trong tên/tenDuong cũng bị chặn.
   => Cách chắc chắn nhất: dùng trường tenHem và ghi tenDuong là đường muốn làm miệng hẻm.
+
+THỬA DẠNG ĐIỂM (Point, mỗi căn nhà một điểm)
+- Dùng khi không vẽ ranh thửa: chấm một điểm cho mỗi căn nhà, gán tenDuong (và tenHem nếu có) như thửa.
+  Lớp đường giữ nguyên (polygon mặt đường hoặc tim đường). Có thể dùng chung với soNhaCu.
+- Cách tính giống thửa polygon: hướng đánh số, bên TRÁI/PHẢI (chẵn/lẻ) và thứ tự dọc đường đều tính từ
+  vị trí điểm so với đường (tool coi điểm như vòng tròn bán kính 0,5 m). File kết quả giữ nguyên điểm,
+  dienTich để trống, toaDoX/toaDoY là tọa độ điểm.
+- NÊN CHẤM ĐIỂM Ở MẶT TIỀN (gần cửa chính, phía trong mép đường vài mét), không chấm ở giữa thửa sâu
+  hoặc thửa méo: thứ tự số nhà lấy theo vị trí điểm chiếu lên đường. Điểm không được nằm trên mặt đường
+  (polygon đường) và không cách tim đường dưới 0,5 m, nếu không Kiểm tra dữ liệu sẽ chặn.
+- Khác thửa polygon: không có ranh thửa nên tool không dùng được cạnh mặt tiền và ranh chung giữa các thửa
+  liền kề để tự sửa bên TRÁI/PHẢI. Thửa ở góc đường, ở chỗ đường rẽ nhánh dễ bị xếp sai bên hơn; cảnh báo
+  "Thửa góc" trong canRaSoat với điểm chỉ dựa vào khoảng cách tới hai đường. Nên rà các vị trí này.
+- Thử trên dữ liệu mẫu 345 thửa (chuyển mỗi thửa thành một điểm bên trong thửa): đường polygon lệch 13 số
+  do 2 thửa đổi bên (1 thửa góc, 1 thửa ở chỗ đường chữ T); tim đường lệch 3 số. Các thửa còn lại trùng.
 
 GIỮ SỐ NHÀ CÓ SẴN (trường soNhaCu, tùy chọn)
 - Thêm trường soNhaCu vào lớp thửa, chỉ điền cho căn đã có số nhà thật cần giữ; căn khác để trống.
