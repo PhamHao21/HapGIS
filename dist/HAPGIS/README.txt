@@ -13,7 +13,7 @@ CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 - Nút Dùng nguồn thửa giúp chọn nhanh hai layer cùng GDB/GPKG; Nạp lại để đọc lại dữ liệu.
 - Lưu nhật ký phiên ra file .log để kiểm tra hoặc gửi khi gặp lỗi.
 - Đường chính và hẻm nhận polygon mặt đường hoặc polyline tim đường (thử nghiệm).
-- Tự động xác định hướng đánh số.
+- Tự động xác định hướng đánh số; có thể đảo chiều hoặc chọn hướng riêng cho từng đường chính.
 - Phân loại bên TRÁI / PHẢI.
 - Tạo thứ tự địa chỉ và sinh số nhà chẵn / lẻ.
 - Hỗ trợ quan hệ tenDuong–tenHem và dữ liệu cũ; tìm miệng hẻm và ghép số như 236/1.
@@ -71,6 +71,7 @@ Bước 4: Cây tuyến tự tải sau khi chọn đủ hai lớp hợp lệ.
         Nhập tay schema mới theo dạng Đường Quyết Thắng › Hẻm 1; nhiều tuyến dùng dấu ;.
         So khớp không phân biệt hoa/thường, chuẩn hóa Unicode và bỏ khoảng trắng đầu/cuối.
         Khi đổi nguồn hoặc layer, cần chọn lại giá trị; lớp thiếu tenDuong sẽ bị chặn.
+        Muốn đánh từ đầu kia của đường: bấm Đảo chiều… (xem mục ĐẢO CHIỀU / CHỌN HƯỚNG).
 Bước 5: Nhấn Kiểm tra dữ liệu, đọc các lỗi/lưu ý và chọn nơi lưu kết quả.
 Bước 6: Nhấn Bắt đầu đánh số ở thanh cuối cửa sổ; nhấn Nhật ký để mở/thu gọn log.
         Có thể chuyển giao diện Sáng / Tối / Hệ thống trên thanh đầu trang.
@@ -162,6 +163,19 @@ Hẻm thông hai đường (hai đầu đều chạm đường lớn) - miệng 
   Cả hai đầu cùng chạm một đường cha ghi trong tên/tenDuong cũng bị chặn.
   => Cách chắc chắn nhất: dùng trường tenHem và ghi tenDuong là đường muốn làm miệng hẻm.
 
+ĐẢO CHIỀU / CHỌN HƯỚNG (tùy chọn, từng đường chính)
+- Mặc định tool tự chọn điểm đầu như trên. Khi cần đánh từ đầu kia (vd. khu dân cư tập trung ở phía Tây),
+  bấm Đảo chiều… ở ô Chọn tuyến, chọn một hoặc nhiều tuyến rồi bấm Đảo chiều, hoặc chọn một hướng:
+    Đông→Tây (D-T), Tây→Đông (T-D), Bắc→Nam (B-N), Nam→Bắc (N-B), Đông Bắc→Tây Nam (DB-TN),
+    Tây Nam→Đông Bắc (TN-DB), Đông Nam→Tây Bắc (DN-TB), Tây Bắc→Đông Nam (TB-DN).
+  Bấm Áp dụng rồi chạy. Tuyến không đổi vẫn theo hướng tự động. Về tự động để bỏ lựa chọn.
+- Hướng chọn quyết định đầu nào của đường là điểm đầu; thứ tự nhà vẫn đi dọc theo đường.
+  Hướng gần vuông góc với đường (lệch trục quá 67,5°) không chọn được vì không biết đầu nào là đầu.
+- Đảo chiều thì dãy lẻ và dãy chẵn đổi cho nhau: vẫn trái lẻ, phải chẵn nhưng tính theo chiều đi mới.
+- soNhaCu được áp theo hướng đã chọn: tuyến bị báo "ngược chiều đánh số" có thể chạy lại sau khi đảo chiều.
+- Cột huong ghi hướng đã dùng; nhật ký ghi các tuyến đã đổi hướng. Đổi nguồn dữ liệu thì lựa chọn bị xóa.
+- Hẻm không đảo được, luôn đánh từ miệng hẻm. Hướng tự động theo quy định; chỉ đổi khi có lý do.
+
 THỬA DẠNG ĐIỂM (Point, mỗi căn nhà một điểm)
 - Dùng khi không vẽ ranh thửa: chấm một điểm cho mỗi căn nhà, gán tenDuong (và tenHem nếu có) như thửa.
   Lớp đường giữ nguyên (polygon mặt đường hoặc tim đường). Có thể dùng chung với soNhaCu.
@@ -185,7 +199,7 @@ GIỮ SỐ NHÀ CÓ SẴN (trường soNhaCu, tùy chọn)
   căn có soNhaCu giữ nguyên số làm mốc, các căn khác nhận số kế tiếp cùng chẵn/lẻ:
     10 căn bên lẻ, căn thứ 5 có soNhaCu = 65 -> 1, 3, 5, 7, 65, 67, 69, 71, 73, 75
     (9 → 63 để trống). Có nhiều mốc thì làm lần lượt từng đoạn giữa hai mốc.
-- Tool không tự lật chiều và không ép số. Tuyến có mốc lỗi thì GIỮ SỐ TOOL ĐÁNH như bình thường
+- Tool không tự lật chiều (muốn lật thì dùng Đảo chiều…) và không ép số. Tuyến có mốc lỗi thì GIỮ SỐ TOOL ĐÁNH như bình thường
   cho cả tuyến, lý do ghi vào canRaSoat:
     "soNhaCu 64 là số chẵn nhưng thửa ở bên lẻ (trái)"     -> số cũ đánh theo chiều ngược lại;
     "soNhaCu 21 đứng sau mốc 65: ngược chiều đánh số"        -> số cũ đánh theo chiều ngược lại;

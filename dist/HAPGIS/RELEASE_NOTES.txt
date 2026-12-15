@@ -1,5 +1,10 @@
 HAPGIS v1.2 - RELEASE NOTES
 
+Đảo chiều / chọn hướng đánh số:
+- Nút Đảo chiều… ở ô Chọn tuyến: đổi hướng riêng cho từng đường chính, bằng cách đảo chiều hoặc chọn một
+  trong 8 hướng (hướng gần vuông góc với đường bị loại). Dãy lẻ/chẵn đổi theo chiều đi mới.
+- Hẻm luôn đánh từ miệng hẻm. Không chọn gì thì kết quả như cũ.
+
 Thửa dạng điểm (Point):
 - Lớp thửa nhận thêm Point (mỗi căn nhà một điểm) bên cạnh Polygon; lớp đường giữ nguyên polygon/tim.
   Hướng, bên TRÁI/PHẢI, thứ tự và số nhà tính từ vị trí điểm; kết quả giữ nguyên điểm, dienTich để trống.
