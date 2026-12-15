@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """Small, searchable dropdowns for the desktop GIS workflow."""
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font as tkfont, ttk
 import unicodedata
 import re
 import customtkinter as ctk
+
+from core_housenumber import HUONG_NGUOC, TEN_HUONG, huong_dung_duoc
 
 
 class StableScrollableFrame(ctk.CTkScrollableFrame):
@@ -613,3 +615,217 @@ class RouteMultiSelect(ctk.CTkFrame):
         except Exception:
             pass
         super().destroy()
+
+
+class DirectionDialog(tk.Toplevel):
+    """Choose the numbering direction of main roads, one or several at a time.
+
+    ``items`` are catalog items (main roads only), ``chosen`` maps route key to a
+    direction code; routes left out are numbered in the direction found by the tool.
+    ``command`` receives the new mapping when the user applies it.
+    """
+    AUTO = "Tự động"
+
+    def __init__(self, root, items, chosen, command):
+        super().__init__(root)
+        self.withdraw()
+        self.transient(root)
+        self.title("HAPGIS · Hướng đánh số")
+        self.items = {str(i): item for i, item in enumerate(items)}
+        self.chosen = dict(chosen)
+        self.auto = None
+        self.command = command
+        dark = ctk.get_appearance_mode() == "Dark"
+        bg, ink, muted, border, soft, page = (
+            ("#2C2534", "#FFF1F8", "#C1ADC9", "#514056", "#48283E", "#211B28")
+            if dark else ("#FFFFFF", "#34263F", "#7B6B85", "#F0DCE8", "#FCE7F3", "#FFF8FB")
+        )
+        self._error_ink = "#FDA4AF" if dark else "#B42342"
+        self._muted_ink = muted
+        self.configure(bg=page)
+        self.minsize(640, 430)
+        panel = tk.Frame(self, bg=bg)
+        panel.pack(fill="both", expand=True, padx=14, pady=14)
+
+        def button(parent, text, action, primary=False):
+            return tk.Button(
+                parent, text=text, command=action, relief="flat",
+                bg="#DB2777" if primary else soft, fg="white" if primary else ink,
+                activebackground="#BE185D" if primary else border,
+                activeforeground="white" if primary else ink, disabledforeground=muted,
+                font=("Segoe UI", 10, "bold" if primary else "normal"), padx=12, pady=5,
+            )
+
+        tk.Label(panel, text="Hướng đánh số", bg=bg, fg=ink, anchor="w",
+                 font=("Segoe UI", 17, "bold")).pack(fill="x", padx=18, pady=(16, 0))
+        tk.Label(panel, text="Bấm chọn một hoặc nhiều tuyến (giữ Ctrl/Shift), rồi đảo chiều hoặc chọn hướng. "
+                             "Bên trái lẻ, bên phải chẵn tính theo chiều đi mới.\n"
+                             "Hẻm không có ở đây vì luôn đánh từ miệng hẻm vào.",
+                 bg=bg, fg=muted, anchor="w", justify="left", wraplength=690,
+                 font=("Segoe UI", 10)).pack(fill="x", padx=18, pady=(3, 10))
+
+        # Bottom rows are packed first so a short window never hides them.
+        actions = tk.Frame(panel, bg=bg)
+        actions.pack(side="bottom", fill="x", padx=18, pady=(4, 16))
+        button(actions, "Áp dụng", self.apply, primary=True).pack(side="right", padx=(8, 0))
+        button(actions, "Hủy", self.destroy).pack(side="right")
+        self.status = tk.Label(actions, bg=bg, fg=muted, anchor="w", justify="left",
+                               wraplength=470, font=("Segoe UI", 9))
+        self.status.pack(side="left", fill="x", expand=True)
+
+        tools = tk.Frame(panel, bg=bg)
+        tools.pack(side="bottom", fill="x", padx=18, pady=(10, 8))
+        self.btn_reverse = button(tools, "⇄  Đảo chiều", self.reverse, primary=True)
+        self.btn_reverse.pack(side="left", padx=(0, 14))
+        tk.Label(tools, text="Hoặc chọn hướng:", bg=bg, fg=ink, font=("Segoe UI", 10)).pack(side="left", padx=(0, 6))
+        self.direction = ttk.Combobox(tools, state="disabled", width=24, font=("Segoe UI", 10))
+        self.direction.pack(side="left", padx=(0, 14))
+        self.direction.bind("<<ComboboxSelected>>", self._pick)
+        self.btn_auto = button(tools, "Về tự động", self.reset)
+        self.btn_auto.pack(side="left")
+
+        self.search_var = tk.StringVar(self)
+        search_row = tk.Frame(panel, bg=bg)
+        search_row.pack(fill="x", padx=18, pady=(0, 8))
+        tk.Label(search_row, text="Tìm tuyến", bg=bg, fg=ink,
+                 font=("Segoe UI", 10)).pack(side="left", padx=(0, 8))
+        search = tk.Entry(search_row, textvariable=self.search_var, relief="flat", bg=page, fg=ink,
+                          insertbackground=ink, highlightthickness=1, highlightbackground=border,
+                          highlightcolor="#DB2777", font=("Segoe UI", 11))
+        search.pack(side="left", fill="x", expand=True, ipady=5)
+        self.search_var.trace_add("write", lambda *_: self.refresh())
+
+        style = ttk.Style(self)
+        row_height = int(tkfont.Font(self, ("Segoe UI", 10)).metrics("linespace") * 1.7)
+        # The native Windows theme ignores field/heading colours; borrow those parts from "clam".
+        for name, source in (("Direction.field", "Treeview.field"), ("Direction.cell", "Treeheading.cell")):
+            if name not in style.element_names():
+                style.element_create(name, "from", "clam", source)
+        style.layout("Direction.Treeview", [("Direction.field", {"sticky": "nswe", "children": [
+            ("Treeview.treearea", {"sticky": "nswe"})]})])
+        style.layout("Direction.Treeview.Heading", [("Direction.cell", {"sticky": "nswe"}), (
+            "Treeheading.padding", {"sticky": "nswe", "children": [("Treeheading.text", {"sticky": "we"})]})])
+        style.configure("Direction.Treeview", background=page, fieldbackground=page, foreground=ink,
+                        rowheight=row_height, font=("Segoe UI", 10), borderwidth=0,
+                        bordercolor=border, lightcolor=page, darkcolor=page)
+        style.configure("Direction.Treeview.Heading", font=("Segoe UI", 10, "bold"), background=soft,
+                        foreground=ink, padding=(4, 5), bordercolor=border, lightcolor=soft, darkcolor=soft)
+        style.map("Direction.Treeview.Heading", background=[("active", soft)])
+        style.map("Direction.Treeview", background=[("selected", "#DB2777")], foreground=[("selected", "#FFFFFF")])
+        shell = tk.Frame(panel, bg=border)
+        shell.pack(fill="both", expand=True, padx=18)
+        self.tree = ttk.Treeview(shell, columns=("route", "auto", "used"), show="headings",
+                                 selectmode="extended", style="Direction.Treeview", height=6)
+        for name, title, width in (("route", "Tuyến", 250), ("auto", "Tool tự chọn", 190),
+                                   ("used", "Sẽ đánh theo", 210)):
+            self.tree.heading(name, text=title, anchor="w")
+            self.tree.column(name, width=width, anchor="w")
+        self.tree.tag_configure("custom", font=("Segoe UI", 10, "bold"))
+        scroll = ttk.Scrollbar(shell, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True, padx=1, pady=1)
+        self.tree.bind("<<TreeviewSelect>>", lambda _: self._update_tools())
+
+        self.refresh()
+        self._say("Đang đọc hướng của các tuyến…")
+        self.bind("<Escape>", lambda _: self.destroy())
+        self.update_idletasks()
+        width = min(780, self.winfo_screenwidth() - 60)
+        height = min(580, self.winfo_screenheight() - 80)
+        x = max(20, root.winfo_rootx() + (root.winfo_width() - width) // 2)
+        y = max(20, root.winfo_rooty() + (root.winfo_height() - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+        self.deiconify()
+        self.lift()
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass  # Parent window is hidden (automated tests).
+        search.focus_set()
+
+    def _say(self, text, error=False):
+        self.status.configure(text=text, fg=self._error_ink if error else self._muted_ink)
+
+    def set_auto(self, auto):
+        """``auto`` maps route key to the (direction, axis angle) found by the tool."""
+        self.auto = auto
+        self.refresh()
+        self._say("Chọn tuyến trong danh sách để đổi hướng.")
+
+    def set_error(self, text):
+        self._say(f"Không đọc được hướng của các tuyến: {text}", error=True)
+
+    def _auto(self, key):
+        return (self.auto or {}).get(key) or (None, None)
+
+    def refresh(self):
+        selected = set(self.tree.selection())
+        query = search_key(self.search_var.get())
+        self.tree.delete(*self.tree.get_children())
+        for row, item in self.items.items():
+            if query not in search_key(item["label"]):
+                continue
+            key = tuple(item["key"])
+            auto = TEN_HUONG.get(self._auto(key)[0], "…" if self.auto is None else "Chưa xác định được")
+            chosen = self.chosen.get(key)
+            self.tree.insert("", "end", iid=row, tags=("custom",) if chosen else (),
+                             values=(item["label"], auto, TEN_HUONG[chosen] if chosen else self.AUTO))
+        self.tree.selection_set([row for row in self.tree.get_children() if row in selected])
+        self._update_tools()
+
+    def selected_keys(self):
+        return [tuple(self.items[row]["key"]) for row in self.tree.selection()]
+
+    def _choices(self):
+        """Directions valid for every selected road."""
+        allowed = [huong_dung_duoc(angle) for _, angle in map(self._auto, self.selected_keys()) if angle is not None]
+        return [code for code in TEN_HUONG if all(code in codes for codes in allowed)]
+
+    def _update_tools(self):
+        keys = self.selected_keys() if self.auto is not None else []
+        state = "normal" if keys else "disabled"
+        self.btn_reverse.configure(state=state)
+        self.btn_auto.configure(state=state)
+        choices = self._choices() if keys else []
+        self.direction.configure(values=[TEN_HUONG[code] for code in choices],
+                                 state="readonly" if choices else "disabled")
+        current = {self.chosen.get(key) for key in keys}
+        code = current.pop() if len(current) == 1 else None
+        self.direction.set(TEN_HUONG.get(code, ""))
+
+    def _set(self, key, code):
+        if code is None or code == self._auto(key)[0]:
+            self.chosen.pop(key, None)
+        else:
+            self.chosen[key] = code
+
+    def reverse(self):
+        unknown = 0
+        for key in self.selected_keys():
+            current = self.chosen.get(key) or self._auto(key)[0]
+            if current:
+                self._set(key, HUONG_NGUOC[current])
+            else:
+                unknown += 1
+        self.refresh()
+        self._say(f"{unknown} tuyến chưa xác định được hướng, hãy chọn hướng trong danh sách." if unknown
+                  else "Đã đảo chiều. Bấm Áp dụng để dùng.", error=bool(unknown))
+
+    def _pick(self, _event=None):
+        code = next(code for code, name in TEN_HUONG.items() if name == self.direction.get())
+        for key in self.selected_keys():
+            self._set(key, code)
+        self.refresh()
+        self._say("Đã chọn hướng. Bấm Áp dụng để dùng.")
+
+    def reset(self):
+        for key in self.selected_keys():
+            self.chosen.pop(key, None)
+        self.refresh()
+        self._say("Tuyến đã chọn trở về hướng tự động. Bấm Áp dụng để dùng.")
+
+    def apply(self):
+        chosen = dict(self.chosen)
+        self.destroy()
+        self.command(chosen)

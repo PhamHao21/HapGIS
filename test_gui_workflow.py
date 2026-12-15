@@ -81,11 +81,15 @@ class GuiWorkflowTests(unittest.TestCase):
                 self.assertEqual(house["layer"].cget("state"), "readonly")
 
                 # A late background response must not restore old suggestions.
+                app.ap_dung_huong({("h9", ""): "N-B"})
+                self.assertIn("Nam → Bắc", app.huong_hint.cget("text"))
+                self.assertEqual(app.cau_hinh_kiem_tra()["huong_tuyen"], {("h9", ""): "N-B"})
                 old_token = app.value_generation
                 road["layer"].set("only_alley")
                 app.tai_truong("duong")
                 app.hang_doi.put(("values", old_token, ["STALE"], None))
                 self.assertEqual(app.value_var.get(), "")
+                self.assertEqual(app.huong_tuyen, {})  # Chosen for the previous data only.
                 self.assertEqual(app.btn_run.cget("state"), "disabled")
                 wait_until(lambda: "Thiếu trường" in road["hint"].cget("text"))
                 self.assertFalse(road["ready"])

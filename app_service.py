@@ -35,12 +35,15 @@ from core_housenumber import (
     LOAI_POLYGON,
     LOAI_TIM,
     TIM_DUNG_SAI_NOI_M,
+    TEN_HUONG,
     TIM_RAU_TOI_DA_M,
     _bac_dinh,
     la_thua_diem,
     vung_cho_thua_diem,
     kieu_hinh_hoc_tuyen,
+    huong_tu_dong,
     kiem_tra_he_toa_do,
+    kiem_tra_huong_chon,
     phan_tich_tim_duong,
 )
 
@@ -298,7 +301,7 @@ def _ten_tuyen(row):
     return " › ".join(filter(None, (display_name(row.get(field)) for field in (FIELD_ROUTE, FIELD_ALLEY))))
 
 
-def _la_hem(key, name):
+def la_hem(key, name):
     """Hẻm theo schema tenHem (khóa có phần hẻm) hoặc theo tên cũ bắt đầu bằng Hẻm/Hem."""
     if key[1]:
         return True
@@ -400,7 +403,7 @@ def kiem_tra_tim_duong(houses, roads, house_keys, road_keys, common):
     nhanh, vong, roi, rong = [], [], [], []
     so_rau = 0
     for key in (key for key, value in kieu.items() if value == KIEU_TIM):
-        if _la_hem(key, ten[key]):
+        if la_hem(key, ten[key]):
             # Hẻm: mạng tim được kiểm tra khi tìm miệng hẻm (prepare_alleys); không tỉa
             # râu vì nhánh hẻm thật có thể ngắn. Ở đây chỉ kiểm tra tim cắt qua thửa.
             tim = phan_tich_tim_duong(geometries[vi_tri[key]], rau_toi_da=0)
@@ -476,7 +479,48 @@ def kiem_tra_tim_duong(houses, roads, house_keys, road_keys, common):
     return errors, warnings, counts
 
 
-def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None):
+def huong_cac_tuyen(houses, roads):
+    """{khóa tuyến: (hướng, góc)} tool tự chọn cho từng đường chính; (None, None) nếu chưa xác định được."""
+    kiem_tra_he_toa_do(houses, roads)
+    catalog = build_route_catalog(houses, roads)
+    nhom_thua, nhom_duong = (dict(list(table.groupby(route_key_series(table, catalog["hierarchical"]))))
+                             for table in (houses, roads))
+    return {
+        item["key"]: huong_tu_dong(nhom_thua[item["key"]], nhom_duong[item["key"]])
+        or (None, None)
+        for item in catalog["items"] if not la_hem(item["key"], item["label"])
+    }
+
+
+def xem_huong_nguon(house_path, house_layer, road_path, road_layer):
+    return huong_cac_tuyen(doc_nguon(house_path, house_layer), doc_nguon(road_path, road_layer))
+
+
+def _kiem_tra_huong_tuyen(houses, roads, house_keys, road_keys, keys, huong_tuyen):
+    """(lỗi, chi tiết) của các hướng người dùng chọn cho tuyến trong phạm vi đang chạy."""
+    errors, details = [], []
+    for key in keys:
+        chon = huong_tuyen.get(key)
+        if not chon:
+            continue
+        road = roads[(road_keys == key).to_numpy()]
+        ten = _ten_tuyen(road.iloc[0])
+        if la_hem(key, ten):
+            errors.append(f"{ten}: hẻm luôn đánh từ miệng hẻm, không chọn hướng được.")
+            continue
+        tu_dong = huong_tu_dong(houses[(house_keys == key).to_numpy()], road)
+        if tu_dong:
+            try:
+                kiem_tra_huong_chon(chon, *tu_dong, ten)
+            except ValueError as exc:
+                errors.append(str(exc))
+                continue
+        details.append(f"{ten}: {TEN_HUONG.get(chon, chon)}"
+                       + (f" (tự động: {TEN_HUONG[tu_dong[0]]})" if tu_dong else ""))
+    return errors, details
+
+
+def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None):
     """Inspect the selected scope without modifying source geometries/attributes."""
     report = dict(errors=[], warnings=[], details=[], house_count=len(houses),
                   road_count=len(roads), matched_count=0, common_count=0)
@@ -569,6 +613,12 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None):
         report["alley_routes"] = rows
         report["_alley_contexts"] = contexts
         report["errors"].extend(errors)
+        huong_errors, huong_details = _kiem_tra_huong_tuyen(
+            selected_h, selected_r, house_keys, road_keys, selected_keys, huong_tuyen or {})
+        report["errors"].extend(huong_errors)
+        report["huong_chon"] = huong_details
+        if huong_details:
+            report["details"].append("Đã đổi hướng đánh số: " + "; ".join(huong_details) + ".")
         report["warnings"].extend(
             f"{row['route']}: {row['warning']}"
             for row in rows if row.get("warning")
@@ -585,9 +635,9 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None):
     return report
 
 
-def kiem_tra_nguon(house_path, house_layer, road_path, road_layer, tuyen="", route_keys=None):
+def kiem_tra_nguon(house_path, house_layer, road_path, road_layer, tuyen="", route_keys=None, huong_tuyen=None):
     return kiem_tra_du_lieu(doc_nguon(house_path, house_layer),
-                            doc_nguon(road_path, road_layer), tuyen, route_keys)
+                            doc_nguon(road_path, road_layer), tuyen, route_keys, huong_tuyen)
 
 
 # Trường thuộc tính thửa đất theo quy định dữ liệu đầu ra, đúng thứ tự.
@@ -814,9 +864,13 @@ def chay_danh_so(
     out_path,
     log=None,
     route_keys=None,
+    huong_tuyen=None,
 ):
     """
     Hàm chính mà app_gui.py sẽ gọi.
+
+    huong_tuyen: {khóa tuyến: mã hướng trong TEN_HUONG} cho đường chính người dùng tự chọn
+    hướng đánh số; tuyến không có trong dict thì tool tự xác định.
     """
 
     def ghi(text):
@@ -856,11 +910,13 @@ def chay_danh_so(
 
     ghi("Kiểm tra CRS, đơn vị mét, hình học và giá trị đối chiếu...")
     all_roads = roads
-    report = kiem_tra_du_lieu(houses, roads, tuyen, route_keys)
+    report = kiem_tra_du_lieu(houses, roads, tuyen, route_keys, huong_tuyen)
     if report["errors"]:
         raise ValueError("\n".join(report["errors"]))
     for warning in report["warnings"]:
         ghi(f"Lưu ý: {warning}")
+    for text in report.get("huong_chon", []):
+        ghi(f"Đã đổi hướng · {text}")
     so_tuyen_tim = report.get("road_kinds", {}).get(KIEU_TIM, 0)
     if so_tuyen_tim:
         ghi(f"{so_tuyen_tim:,} tuyến dùng tim đường (polyline) · chế độ thử nghiệm, nên rà kết quả trên bản đồ.")
@@ -895,6 +951,7 @@ def chay_danh_so(
         verbose=False,
         reference_roads=all_roads,
         alley_contexts=report["_alley_contexts"],
+        huong_chon=huong_tuyen,
     )
 
     ghi(f"Đã xử lý {len(out)} đối tượng.")

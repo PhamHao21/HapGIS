@@ -772,6 +772,93 @@ def xac_dinh_huong(group, lines, theo_tim=False):
     return huong, float(goc)
 
 
+# 4 huong tool tu xac dinh va 4 huong nguoc lai (chi co khi nguoi dung chon cho tuyen).
+TEN_HUONG = {
+    "D-T": "Đông → Tây",
+    "T-D": "Tây → Đông",
+    "B-N": "Bắc → Nam",
+    "N-B": "Nam → Bắc",
+    "DB-TN": "Đông Bắc → Tây Nam",
+    "TN-DB": "Tây Nam → Đông Bắc",
+    "DN-TB": "Đông Nam → Tây Bắc",
+    "TB-DN": "Tây Bắc → Đông Nam",
+}
+HUONG_NGUOC = {huong: "-".join(reversed(huong.split("-"))) for huong in TEN_HUONG}
+_GOC_HUONG = {"D-T": 0.0, "DB-TN": 45.0, "B-N": 90.0, "DN-TB": 135.0}
+# Huong chon lech truc tuyen qua nguong nay (do) coi nhu vuong goc: khong biet dau nao la diem dau.
+HUONG_LECH_TOI_DA = 67.5
+
+
+def huong_dung_duoc(goc):
+    """Cac huong chon duoc cho tuyen co goc truc `goc` (0..180): bo huong vuong goc voi tuyen."""
+    ket_qua = []
+    for huong in TEN_HUONG:
+        goc_huong = _GOC_HUONG.get(huong, _GOC_HUONG.get(HUONG_NGUOC[huong]))
+        lech = abs(goc - goc_huong) % 180.0
+        if min(lech, 180.0 - lech) <= HUONG_LECH_TOI_DA:
+            ket_qua.append(huong)
+    return ket_qua
+
+
+def kiem_tra_huong_chon(huong_chon, huong, goc, ten_tuyen):
+    """Bao loi neu huong nguoi dung chon khong ap dung duoc cho tuyen."""
+    if huong_chon not in TEN_HUONG:
+        raise ValueError(f"{ten_tuyen}: hướng đánh số không hợp lệ: {huong_chon}.")
+    if huong_chon not in huong_dung_duoc(goc):
+        raise ValueError(
+            f"{ten_tuyen}: không đánh được theo hướng {TEN_HUONG[huong_chon]} vì tuyến chạy gần vuông góc "
+            f"với hướng này. Hãy chọn {TEN_HUONG[huong]} hoặc {TEN_HUONG[HUONG_NGUOC[huong]]}."
+        )
+
+
+def la_huong_dao(huong_chon, huong, goc):
+    """True neu di theo huong_chon la di NGUOC chieu tool tu xac dinh (huong, goc)."""
+    x, y = math.cos(math.radians(goc)), math.sin(math.radians(goc))
+
+    def doc_truc(ma):
+        if ma in _GOC_HUONG:
+            dx, dy = vector_huong_danh_so(ma)
+            return dx * x + dy * y
+        return -doc_truc(HUONG_NGUOC[ma])
+
+    return doc_truc(huong_chon) * doc_truc(huong) < 0
+
+
+def dao_chieu_danh_so(group):
+    """
+    Danh lai ca tuyen tu dau kia: giu nguyen hai day nha va thu tu doc tuyen,
+    chi lat thu tu va doi ten ben (di nguoc lai thi tay trai thanh tay phai).
+    """
+    group = group.copy()
+    co_so = group[COL_STT].notna()
+    for ben, le in ((GT_TRAI, 0), (GT_PHAI, 1)):
+        day = group.index[co_so & (group[COL_BEN] == ben)]
+        day = sorted(day, key=lambda idx: group.at[idx, COL_STT], reverse=True)
+        for hang, idx in enumerate(day, start=1):
+            group.at[idx, COL_STT] = STEP * hang
+            group.at[idx, COL_SONHA] = 2 * hang - le
+    group[COL_BEN] = group[COL_BEN].map(lambda ben: {GT_TRAI: GT_PHAI, GT_PHAI: GT_TRAI}.get(ben, ben))
+    return group
+
+
+def huong_tu_dong(group, road):
+    """(huong, goc) ma process() tu chon cho 1 tuyen duong chinh; None neu chua xac dinh duoc."""
+    kieu = kieu_hinh_hoc_tuyen(road.geometry)
+    lines = []
+    if kieu == KIEU_TIM:
+        tat_ca = phan_tich_tim_duong(road.geometry)["lines"]
+        if not tat_ca:
+            return None
+        dem_thua = gan_thua_vao_manh(tat_ca, group)[2]
+        lines = [line for line, so_thua in zip(tat_ca, dem_thua) if so_thua]
+    elif kieu != KIEU_POLYGON:
+        return None
+    try:
+        return xac_dinh_huong(group, lines, theo_tim=(kieu == KIEU_TIM))
+    except ValueError:
+        return None
+
+
 def diem_so_huong(point, huong):
     """
     Score cang lon = cang gan DIEM DAU cua huong danh so.
@@ -4556,7 +4643,13 @@ def do_thua_theo_polygon(geom, poly, line, huong):
     )
 
 
-def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=None):
+def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=None, huong_chon=None):
+    """
+    huong_chon: {khoa tuyen: ma huong trong TEN_HUONG} cho cac duong chinh nguoi dung
+    tu chon huong; tuyen khong co trong dict thi tool tu xac dinh. Hem luon di tu mieng hem.
+    """
+    huong_chon = huong_chon or {}
+
     from route_catalog import (
         FIELD_ALLEY, route_key_series, route_label, validate_route_schema,
     )
@@ -4756,6 +4849,12 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
                 print(">> Loi xac dinh huong:", e)
             results.append(group)
             continue
+
+        # Nguoi dung chon huong: van tinh theo huong tu dong, cuoi tuyen moi lat chieu.
+        # Nho vay hai day nha va cac buoc hau kiem giong het nhau o ca hai chieu.
+        huong_tuyen = huong_chon.get(road_key)
+        if huong_tuyen:
+            kiem_tra_huong_chon(huong_tuyen, huong, goc, road_name)
 
         # ====================================================
         # KHONG SAP TOPOLOGY POLYGON DE DANH SO
@@ -5059,6 +5158,11 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
                     ),
                 }
             )
+
+        if huong_tuyen:
+            if la_huong_dao(huong_tuyen, huong, goc):
+                group = dao_chieu_danh_so(group)
+            group[COL_HUONG] = huong_tuyen
 
         # Append 1 lan ca group, tranh tach/ghep lai lam kho debug.
         results.append(ap_dung_so_nha_cu(group))

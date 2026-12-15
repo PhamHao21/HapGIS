@@ -11,12 +11,12 @@ from datetime import datetime
 import customtkinter as ctk
 from app_service import (
     chay_danh_so, co_nhieu_layer, la_gdb, liet_ke_layer,
-    liet_ke_truong, kiem_tra_nguon, lap_danh_muc_tuyen, mo_ta_kieu_lop,
+    liet_ke_truong, kiem_tra_nguon, la_hem, lap_danh_muc_tuyen, mo_ta_kieu_lop, xem_huong_nguon,
 )
 
-from ui_widgets import RouteMultiSelect, SearchableCombo, StableScrollableFrame
+from ui_widgets import DirectionDialog, RouteMultiSelect, SearchableCombo, StableScrollableFrame
 from data_rules import RULES, format_report
-from core_housenumber import FIELD_ROUTE
+from core_housenumber import FIELD_ROUTE, TEN_HUONG
 from route_catalog import FIELD_ALLEY
 from alley_numbering import route_preview
 
@@ -81,6 +81,9 @@ class AppDanhSoNha(ctk.CTk):
         self.log_lines = []
         self.rules_window = None
         self.report_window = None
+        self.direction_window = None
+        self.huong_tuyen = {}  # {khóa tuyến: hướng người dùng chọn}
+        self.huong_tu_dong = None  # hướng tool tự chọn, đọc khi mở cửa sổ Hướng
         self.output_var = tk.StringVar()
         self.value_var = tk.StringVar()
         self.tao_giao_dien()
@@ -229,7 +232,17 @@ class AppDanhSoNha(ctk.CTk):
         self.route_hint.configure(text_color=PINK_INK)
         self.route_hint.grid(row=5, column=0, sticky="w", padx=16, pady=(0, 4))
         self.route_chips = ctk.CTkFrame(matching, fg_color="transparent")
-        self.route_chips.grid(row=7, column=0, sticky="ew", padx=16, pady=(0, 10))
+        self.route_chips.grid(row=7, column=0, sticky="ew", padx=16, pady=(0, 6))
+        huong = ctk.CTkFrame(matching, fg_color="transparent")
+        huong.grid(row=8, column=0, sticky="ew", padx=16, pady=(0, 12))
+        huong.grid_columnconfigure(1, weight=1)
+        self.btn_huong = self.button(huong, "⇄  Đảo chiều…", self.mo_chon_huong, secondary=True, width=112)
+        self.btn_huong.grid(row=0, column=0, padx=(0, 8))
+        self.btn_huong.configure(state="disabled")
+        self.huong_hint = self.label(huong, "", 11, height=18, wraplength=270, justify="left")
+        self.huong_hint.configure(text_color=MUTED)
+        self.huong_hint.grid(row=0, column=1, sticky="w")
+        self.cap_nhat_huong()
 
         output = self.card(output_slot, 0, "03", "Lưu kết quả", "Chọn vị trí và tên tệp đầu ra.")
         output.grid_configure(sticky="nsew")
@@ -466,12 +479,48 @@ class AppDanhSoNha(ctk.CTk):
             )
             more.grid(row=0, column=1, padx=2)
 
+    def tuyen_duong_chinh(self):
+        """Các đường chính trong phạm vi đang chọn; nhập tay hoặc để trống thì lấy cả danh mục."""
+        items = (self.entry_tuyen.selected_items() if self.entry_tuyen.get_route_keys() is not None
+                 else self.entry_tuyen.catalog.get("items", []))
+        return [item for item in items if not la_hem(tuple(item["key"]), item["label"])]
+
+    def mo_chon_huong(self):
+        if self.direction_window and self.direction_window.winfo_exists():
+            self.direction_window.lift()
+            return
+        items = self.tuyen_duong_chinh()
+        if not items:
+            messagebox.showinfo("Hướng đánh số", "Phạm vi đang chọn chỉ có hẻm. Hẻm luôn đánh từ miệng hẻm vào.")
+            return
+        self.direction_window = DirectionDialog(self, items, self.huong_tuyen, self.ap_dung_huong)
+        if self.huong_tu_dong is not None:
+            self.direction_window.set_auto(self.huong_tu_dong)
+            return
+        house, road = self.sources["thua"], self.sources["duong"]
+        params = (house["path"].get().strip(), house["layer"].get(),
+                  road["path"].get().strip(), road["layer"].get())
+        self.chay_nen("directions", self.value_generation, lambda: xem_huong_nguon(*params))
+
+    def ap_dung_huong(self, huong_tuyen):
+        self.huong_tuyen = huong_tuyen
+        self.cap_nhat_huong()
+        self.doi_gia_tri()
+
+    def cap_nhat_huong(self):
+        names = [f"{item['label']}: {TEN_HUONG[self.huong_tuyen[tuple(item['key'])]]}"
+                 for item in self.entry_tuyen.catalog.get("items", []) if tuple(item["key"]) in self.huong_tuyen]
+        self.huong_hint.configure(text="Hướng tự động cho mọi tuyến" if not names else names[0]
+                                  if len(names) == 1 else f"{len(names)} tuyến đã đổi hướng",
+                                  text_color=PINK_INK if names else MUTED)
+
     def cau_hinh_kiem_tra(self):
         house, road = self.sources["thua"], self.sources["duong"]
         return dict(house_path=house["path"].get().strip(), house_layer=house["layer"].get(),
                     road_path=road["path"].get().strip(), road_layer=road["layer"].get(),
                     tuyen=self.entry_tuyen.get_manual_text(),
-                    route_keys=self.entry_tuyen.get_route_keys())
+                    route_keys=self.entry_tuyen.get_route_keys(),
+                    huong_tuyen=dict(self.huong_tuyen))
 
     def kiem_tra(self):
         if self.dang_chay or self.check_loading or not self.truong_hop_le():
@@ -577,8 +626,12 @@ class AppDanhSoNha(ctk.CTk):
         self.value_generation += 1
         self.value_loading = False
         self.schema_hierarchical = None
+        if self.direction_window and self.direction_window.winfo_exists():
+            self.direction_window.destroy()
+        self.huong_tuyen, self.huong_tu_dong = {}, None
         self.entry_tuyen.configure(values=[], state="disabled")
         self.entry_tuyen.set("")
+        self.cap_nhat_huong()
         self.field_hint.configure(text="Chọn đủ hai lớp có tenDuong.")
         self.cap_nhat_san_sang()
 
@@ -620,6 +673,8 @@ class AppDanhSoNha(ctk.CTk):
         self.btn_run.configure(state="normal" if ready else "disabled")
         self.btn_check.configure(state="normal" if valid and not self.check_loading and not self.value_loading else "disabled")
         self.btn_all.configure(state="normal" if valid else "disabled")
+        self.btn_huong.configure(state="normal" if valid and not self.value_loading
+                                 and self.entry_tuyen.catalog.get("items") else "disabled")
         self.status_label.configure(text="Sẵn sàng" if ready else "Đang tải giá trị" if self.value_loading else "Chờ cấu hình")
         self.cap_nhat_tom_tat()
 
@@ -651,6 +706,19 @@ class AppDanhSoNha(ctk.CTk):
                         self.ghi_log(text)
                         self.hien_bao_cao(data)
                     self.cap_nhat_san_sang()
+                elif event == "directions":
+                    if token != self.value_generation:
+                        continue
+                    window = self.direction_window
+                    is_open = window is not None and window.winfo_exists()
+                    if error:
+                        self.ghi_log(f"Không đọc được hướng của các tuyến: {error}")
+                        if is_open:
+                            window.set_error(error)
+                    else:
+                        self.huong_tu_dong = data
+                        if is_open:
+                            window.set_auto(data)
                 elif event == "values":
                     if token != self.value_generation:
                         continue
@@ -722,6 +790,7 @@ class AppDanhSoNha(ctk.CTk):
             road_path=road["path"].get().strip(), road_layer=road["layer"].get(),
             tuyen=self.entry_tuyen.get_manual_text(),
             route_keys=self.entry_tuyen.get_route_keys(),
+            huong_tuyen=dict(self.huong_tuyen),
             out_path=self.output_var.get().strip(),
         )
         out = params["out_path"]
