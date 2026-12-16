@@ -1,4 +1,10 @@
-HAPGIS v1.2 - RELEASE NOTES
+HAPGIS v1.4 - RELEASE NOTES
+
+Tự lấy số hẻm theo căn đầu hẻm:
+- Ô tích mới ở ô Chọn tuyến. Hẻm chưa có số trong tên lấy số căn nhà ngay trước miệng hẻm, cùng phía với hẻm:
+  căn 18 thì nhà trong hẻm ra 18/1, 18/2… Đường chính và hẻm xong trong một lần chạy.
+- Thêm cột tenHemMoi (vd Hẻm 18); tenHem giữ nguyên. Không có căn đứng trước, trùng số hẻm hoặc không lấy được
+  số thì ghi lý do vào canRaSoat. Không tích thì kết quả như cũ.
 
 Đảo chiều / chọn hướng đánh số:
 - Nút Đảo chiều… ở ô Chọn tuyến: đổi hướng riêng cho từng đường chính, bằng cách đảo chiều hoặc chọn một

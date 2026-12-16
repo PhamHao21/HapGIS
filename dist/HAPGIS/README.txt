@@ -1,5 +1,5 @@
 ============================================================
-HAPGIS v1.2
+HAPGIS v1.4
 CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 ============================================================
 
@@ -14,6 +14,7 @@ CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 - Lưu nhật ký phiên ra file .log để kiểm tra hoặc gửi khi gặp lỗi.
 - Đường chính và hẻm nhận polygon mặt đường hoặc polyline tim đường (thử nghiệm).
 - Tự động xác định hướng đánh số; có thể đảo chiều hoặc chọn hướng riêng cho từng đường chính.
+- Tự lấy số hẻm theo căn nhà đầu hẻm (tùy chọn), đánh đường chính và hẻm trong một lần chạy.
 - Phân loại bên TRÁI / PHẢI.
 - Tạo thứ tự địa chỉ và sinh số nhà chẵn / lẻ.
 - Hỗ trợ quan hệ tenDuong–tenHem và dữ liệu cũ; tìm miệng hẻm và ghép số như 236/1.
@@ -98,7 +99,7 @@ QUY TẮC HẺM
 - Dữ liệu cũ không có tenHem vẫn nhận dạng tên bắt đầu Hẻm/Hem trong tenDuong.
 - Hẻm 1 đường A / Hẻm 1 A: trái 1/1, 1/3...; phải 1/2, 1/4...
 - Hẻm 236 đường A: trái 236/1, 236/3...; phải 236/2, 236/4...
-- Hẻm không có số: trái 1, 3...; phải 2, 4...
+- Hẻm không có số: trái 1, 3...; phải 2, 4... (muốn có số hẻm: xem TỰ LẤY SỐ HẺM THEO CĂN ĐẦU HẺM)
 - Đường số 236 không được nhận diện thành hẻm. Hẻm 1 đường số 236 chỉ lấy tiền tố 1.
 - Chỉ hỗ trợ số nguyên ngay sau Hẻm/Hem; Hẻm 1A và Hẻm 236/5 bị chặn, không tự cắt mất ký tự.
 - Đánh từ miệng hẻm vào trong, trái lẻ/phải chẵn theo chiều đi; hẻm cong dùng hướng tại từng đoạn.
@@ -176,6 +177,19 @@ Hẻm thông hai đường (hai đầu đều chạm đường lớn) - miệng 
 - Cột huong ghi hướng đã dùng; nhật ký ghi các tuyến đã đổi hướng. Đổi nguồn dữ liệu thì lựa chọn bị xóa.
 - Hẻm không đảo được, luôn đánh từ miệng hẻm. Hướng tự động theo quy định; chỉ đổi khi có lý do.
 
+TỰ LẤY SỐ HẺM THEO CĂN ĐẦU HẺM (tùy chọn)
+- Dùng khi hẻm chưa có số. Đặt tên tạm cho hẻm, khác nhau trong cùng một đường và không bắt đầu bằng số
+  (Hẻm A, Hẻm B, Hẻm A1.4…), ghi giống nhau ở tenHem của lớp thửa và lớp đường. Tích ô
+  Tự lấy số hẻm theo căn đầu hẻm ở ô Chọn tuyến rồi chạy một lần.
+- Tool đánh đường chính trước (đã tính Đảo chiều và soNhaCu), sau đó lấy số của căn đứng ngay trước miệng hẻm,
+  cùng phía với hẻm, theo chiều đánh số: căn đó là 18 thì nhà trong hẻm ra 18/1, 18/2…
+- Không có căn nào đứng trước thì lấy căn ngay sau miệng hẻm và ghi vào canRaSoat. Phía đó không có căn nào thì
+  hẻm vẫn đánh 1, 2, 3… và ghi vào canRaSoat. Hai hẻm ra cùng một số cũng được ghi vào canRaSoat.
+- tenHem trong file kết quả giữ nguyên tên nguồn; cột tenHemMoi ghi tên theo số mới (vd Hẻm 18).
+  Nhật ký liệt kê từng hẻm đã lấy số nào.
+- Hẻm đã có số trong tên (Hẻm 24) giữ nguyên số đó. Hẻm có tên riêng không số (Hẻm Nam Long) cũng được lấy số.
+- Phải chọn cả đường chính trong phạm vi chạy. Không tích ô này thì kết quả như cũ.
+
 THỬA DẠNG ĐIỂM (Point, mỗi căn nhà một điểm)
 - Dùng khi không vẽ ranh thửa: chấm một điểm cho mỗi căn nhà, gán tenDuong (và tenHem nếu có) như thửa.
   Lớp đường giữ nguyên (polygon mặt đường hoặc tim đường). Có thể dùng chung với soNhaCu.
@@ -209,11 +223,11 @@ GIỮ SỐ NHÀ CÓ SẴN (trường soNhaCu, tùy chọn)
 - Trường soNhaCu được giữ trong file kết quả để đối chiếu với soNhaHienThi.
 
 5. PHIÊN BẢN
-HAPGIS v1.2
+HAPGIS v1.4
 Tác giả: Phạm Gia Hào
 
 6. PHẠM VI KIỂM THỬ
-Phiên bản 1.2 đã được kiểm thử trên bộ dữ liệu hiện tại của dự án (Phong Điền, Châu Văn Liêm).
+Phiên bản 1.4 đã được kiểm thử trên bộ dữ liệu hiện tại của dự án (Phong Điền, Châu Văn Liêm).
 Một số hình học đặc biệt như vòng xuyến / vòng xoay chưa được kiểm thử đầy đủ.
 Nhánh đánh hẻm có kiểm thử tổng hợp cho nhiều hướng, hẻm rẽ góc/chữ U, mạng phân nhánh,
 hai đầu thông đường, polygon nhiều mảnh liền nhau, tọa độ lớn, lỗi hình học/miệng hẻm và xuất GPKG/Shapefile.
