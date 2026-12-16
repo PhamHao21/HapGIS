@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-HAPGIS Core 1.2
+HAPGIS Core 1.4
 ---------------
 Thuật toán đánh số nhà tự động trên dữ liệu GIS.
 
@@ -19,7 +19,7 @@ Lưu ý:
 """
 
 CORE_NAME = "HAPGIS"
-CORE_VERSION = "1.2"
+CORE_VERSION = "1.4"
 
 import heapq
 import math
@@ -68,6 +68,9 @@ COL_HUONG = "huong"
 # tu diem dau, nhay qua moc. Ly do moc khong ap dung duoc ghi vao COL_LY_DO_SO_CU.
 COL_SO_CU = "soNhaCu"
 COL_LY_DO_SO_CU = "_lyDoSoCu"
+# Che do tu lay so hem theo can dau hem: ten hem moi (vd "Hẻm 18") va ly do can ra lai.
+COL_TEN_HEM_MOI = "tenHemMoi"
+COL_LY_DO_SO_HEM = "_lyDoSoHem"
 
 GT_TRAI = "TRAI"
 GT_PHAI = "PHAI"
@@ -4643,10 +4646,12 @@ def do_thua_theo_polygon(geom, poly, line, huong):
     )
 
 
-def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=None, huong_chon=None):
+def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=None, huong_chon=None,
+            tu_so_hem=False):
     """
     huong_chon: {khoa tuyen: ma huong trong TEN_HUONG} cho cac duong chinh nguoi dung
     tu chon huong; tuyen khong co trong dict thi tool tu xac dinh. Hem luon di tu mieng hem.
+    tu_so_hem: hem khong co so trong ten lay so can nha dau hem (danh duong chinh truoc, hem sau).
     """
     huong_chon = huong_chon or {}
 
@@ -4665,7 +4670,7 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
     houses = vung_cho_thua_diem(houses)
     houses["_diemGoc"] = diem_goc
 
-    from alley_numbering import prepare_alleys, number_alley, format_house_numbers
+    from alley_numbering import prepare_alleys, number_alley, format_house_numbers, gan_so_hem
 
     if alley_contexts is None:
         reference_roads = roads if reference_roads is None else reference_roads
@@ -4699,6 +4704,8 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
     results = []
     debug_lines = []
     debug_access = []
+    duong_da_danh = {}  # {khoa duong chinh: (group, reference line, huong, dao chieu)}
+    hem_cho_so = []  # (vi tri trong results, khoa, group) cua hem cho so can dau hem
 
     for road_key, group in houses.groupby("_khoa", dropna=False):
         group = group.copy()
@@ -4729,6 +4736,10 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
 
         if road_key in alley_contexts:
             context = alley_contexts[road_key]
+            if tu_so_hem and not context.prefix:
+                hem_cho_so.append((len(results), road_key, group))
+                results.append(None)
+                continue
             results.append(ap_dung_so_nha_cu(number_alley(group, context), context.prefix))
             continue
 
@@ -5159,13 +5170,31 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
                 }
             )
 
+        dao = bool(huong_tuyen) and la_huong_dao(huong_tuyen, huong, goc)
         if huong_tuyen:
-            if la_huong_dao(huong_tuyen, huong, goc):
+            if dao:
                 group = dao_chieu_danh_so(group)
             group[COL_HUONG] = huong_tuyen
 
         # Append 1 lan ca group, tranh tach/ghep lai lam kho debug.
-        results.append(ap_dung_so_nha_cu(group))
+        group = ap_dung_so_nha_cu(group)
+        results.append(group)
+        duong_da_danh[road_key] = (group, lines_theo_manh, huong, dao)
+
+    if tu_so_hem:
+        # So duong chinh da chot (ke ca dao chieu, soNhaCu) -> hem moi lay so duoc.
+        khoa_cho = {key for _, key, _ in hem_cho_so}
+        alley_contexts, ly_do_so_hem = gan_so_hem(alley_contexts, duong_da_danh)
+        for vi_tri, road_key, group in hem_cho_so:
+            context = alley_contexts[road_key]
+            results[vi_tri] = ap_dung_so_nha_cu(number_alley(group, context), context.prefix)
+        for vi_tri, group in enumerate(results):
+            key = group["_khoa"].iloc[0]
+            so_hem = alley_contexts[key].prefix if key in khoa_cho else ""
+            results[vi_tri] = group.assign(**{
+                COL_TEN_HEM_MOI: f"Hẻm {so_hem}" if so_hem else None,
+                COL_LY_DO_SO_HEM: ly_do_so_hem.get(key, "") if key in khoa_cho else "",
+            })
 
     if not results:
         raise ValueError("Khong co ket qua de ghep.")

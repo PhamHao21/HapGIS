@@ -84,6 +84,9 @@ class GuiWorkflowTests(unittest.TestCase):
                 app.ap_dung_huong({("h9", ""): "N-B"})
                 self.assertIn("Nam → Bắc", app.huong_hint.cget("text"))
                 self.assertEqual(app.cau_hinh_kiem_tra()["huong_tuyen"], {("h9", ""): "N-B"})
+                self.assertFalse(app.cau_hinh_kiem_tra()["tu_so_hem"])
+                app.check_so_hem.toggle()
+                self.assertTrue(app.cau_hinh_kiem_tra()["tu_so_hem"])
                 old_token = app.value_generation
                 road["layer"].set("only_alley")
                 app.tai_truong("duong")

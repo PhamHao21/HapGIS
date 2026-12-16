@@ -21,7 +21,7 @@ from route_catalog import FIELD_ALLEY
 from alley_numbering import route_preview
 
 APP_NAME = "HAPGIS"
-APP_VERSION = "1.2"
+APP_VERSION = "1.4"
 APP_FULL_NAME = f"{APP_NAME} v{APP_VERSION}"
 ctk.set_appearance_mode("Light")
 ctk.set_default_color_theme("blue")
@@ -84,6 +84,7 @@ class AppDanhSoNha(ctk.CTk):
         self.direction_window = None
         self.huong_tuyen = {}  # {khóa tuyến: hướng người dùng chọn}
         self.huong_tu_dong = None  # hướng tool tự chọn, đọc khi mở cửa sổ Hướng
+        self.so_hem_var = ctk.BooleanVar(self, False)  # hẻm chưa có số lấy số căn đầu hẻm
         self.output_var = tk.StringVar()
         self.value_var = tk.StringVar()
         self.tao_giao_dien()
@@ -234,7 +235,7 @@ class AppDanhSoNha(ctk.CTk):
         self.route_chips = ctk.CTkFrame(matching, fg_color="transparent")
         self.route_chips.grid(row=7, column=0, sticky="ew", padx=16, pady=(0, 6))
         huong = ctk.CTkFrame(matching, fg_color="transparent")
-        huong.grid(row=8, column=0, sticky="ew", padx=16, pady=(0, 12))
+        huong.grid(row=8, column=0, sticky="ew", padx=16, pady=(0, 8))
         huong.grid_columnconfigure(1, weight=1)
         self.btn_huong = self.button(huong, "⇄  Đảo chiều…", self.mo_chon_huong, secondary=True, width=112)
         self.btn_huong.grid(row=0, column=0, padx=(0, 8))
@@ -243,6 +244,18 @@ class AppDanhSoNha(ctk.CTk):
         self.huong_hint.configure(text_color=MUTED)
         self.huong_hint.grid(row=0, column=1, sticky="w")
         self.cap_nhat_huong()
+        self.check_so_hem = ctk.CTkCheckBox(
+            matching, text="Tự lấy số hẻm theo căn đầu hẻm", variable=self.so_hem_var,
+            command=self.doi_gia_tri, height=24, checkbox_width=18, checkbox_height=18, border_width=2,
+            fg_color=ACCENT, hover_color=HOVER, border_color=BORDER, text_color=INK,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+        )
+        self.check_so_hem.grid(row=9, column=0, sticky="w", padx=16)
+        self.controls.append(self.check_so_hem)
+        so_hem_hint = self.label(matching, "Hẻm chưa có số: căn ngay trước miệng hẻm là 18 thì nhà trong hẻm ra 18/1, 18/2…",
+                                 11, wraplength=350, justify="left")
+        so_hem_hint.configure(text_color=MUTED)
+        so_hem_hint.grid(row=10, column=0, sticky="w", padx=16, pady=(2, 12))
 
         output = self.card(output_slot, 0, "03", "Lưu kết quả", "Chọn vị trí và tên tệp đầu ra.")
         output.grid_configure(sticky="nsew")
@@ -443,13 +456,14 @@ class AppDanhSoNha(ctk.CTk):
             selected = self.entry_tuyen.selected_items()
             value = self.entry_tuyen.get_manual_text()
             if len(selected) == 1:
-                text = route_preview(selected[0]["alley"] if selected[0]["alley"] else selected[0]["parent"])
+                text = route_preview(selected[0]["alley"] if selected[0]["alley"] else selected[0]["parent"],
+                                     self.so_hem_var.get())
             elif selected:
                 text = f"{len(selected)} tuyến · Nhận diện chi tiết trong Kiểm tra dữ liệu."
             else:
                 exact = any(value.casefold() == str(item).casefold() for item in self.entry_tuyen.cget("values"))
                 text = ("Nhiều tuyến · Xem nhận diện hẻm trong Kiểm tra dữ liệu."
-                        if ";" in value and not exact else route_preview(value))
+                        if ";" in value and not exact else route_preview(value, self.so_hem_var.get()))
             self.route_hint.configure(text=text)
             self.hien_the_tuyen()
         self.cap_nhat_san_sang()
@@ -520,7 +534,7 @@ class AppDanhSoNha(ctk.CTk):
                     road_path=road["path"].get().strip(), road_layer=road["layer"].get(),
                     tuyen=self.entry_tuyen.get_manual_text(),
                     route_keys=self.entry_tuyen.get_route_keys(),
-                    huong_tuyen=dict(self.huong_tuyen))
+                    huong_tuyen=dict(self.huong_tuyen), tu_so_hem=self.so_hem_var.get())
 
     def kiem_tra(self):
         if self.dang_chay or self.check_loading or not self.truong_hop_le():
@@ -791,6 +805,7 @@ class AppDanhSoNha(ctk.CTk):
             tuyen=self.entry_tuyen.get_manual_text(),
             route_keys=self.entry_tuyen.get_route_keys(),
             huong_tuyen=dict(self.huong_tuyen),
+            tu_so_hem=self.so_hem_var.get(),
             out_path=self.output_var.get().strip(),
         )
         out = params["out_path"]

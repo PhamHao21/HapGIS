@@ -5,7 +5,7 @@ No nearest-road fallback: a named/structured parent must be identified. The
 medial graph keeps real branches and orders them from the entrance; cycles and
 disconnected routes remain blocked because they have no unique rooted tree.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import re
 
@@ -14,11 +14,11 @@ from shapely import voronoi_polygons
 from shapely.affinity import translate
 from shapely.errors import GEOSException
 from shapely.geometry import LineString, MultiPoint, Point
-from shapely.ops import unary_union, nearest_points
+from shapely.ops import unary_union, nearest_points, substring
 
 from core_housenumber import (
     FIELD_ROUTE, COL_BEN, COL_STT, COL_SONHA, COL_HUONG,
-    GT_TRAI, GT_PHAI, STEP, MAT_TIEN_TIM_BAND_M, khoa_ten, lay_cac_line,
+    GT_TRAI, GT_PHAI, STEP, MAT_TIEN_TIM_BAND_M, diem_so_huong, khoa_ten, lay_cac_line,
 )
 from route_catalog import (
     FIELD_ALLEY, normalize_name, route_key_series, route_label,
@@ -70,7 +70,7 @@ def parse_alley_name(value):
     return AlleyName(True, "", tail)
 
 
-def route_preview(value):
+def route_preview(value, tu_so_hem=False):
     if not str(value or "").strip():
         return "Tất cả tuyến · Xem nhận diện hẻm trong Kiểm tra dữ liệu."
     try:
@@ -81,6 +81,8 @@ def route_preview(value):
         return "Tuyến thường · Mẫu số: 1, 2, 3…"
     if parsed.prefix:
         return f"Hẻm {parsed.prefix} · Mẫu số: {parsed.prefix}/1, {parsed.prefix}/2…"
+    if tu_so_hem:
+        return "Hẻm không có số · Lấy theo căn đầu hẻm, ví dụ 18/1, 18/2…"
     return "Hẻm không có số · Mẫu số: 1, 2, 3…"
 
 
@@ -842,6 +844,99 @@ def number_alley(group, context):
             group.at[index, COL_SONHA] = 2 * rank - 1 if side == GT_TRAI else 2 * rank
             group.at[index, COL_HUONG] = "MIENG-HEM"
     return group
+
+
+def _lech_ben(line, point):
+    """Cross product of the line's local direction and the vector to point (> 0: left)."""
+    measure = line.project(point)
+    delta = min(.25, line.length / 100)
+    a = line.interpolate(max(0, measure - delta))
+    b = line.interpolate(min(line.length, measure + delta))
+    foot = line.interpolate(measure)
+    return (b.x - a.x) * (point.y - foot.y) - (b.y - a.y) * (point.x - foot.x)
+
+
+def can_dau_hem(group, lines, huong, dao, context):
+    """
+    House number an unnumbered alley takes from its (already numbered) parent road.
+
+    group: parent road parcels with final numbers; lines: {piece: reference line}
+    oriented along `huong`; dao: True when the numbering runs against the lines.
+    Takes the last house before the mouth, on the alley's side of the road, in the
+    numbering direction. Returns (number, True if that house is before the mouth),
+    or (None, False) when that side has no numbered house.
+    """
+    mouth = Point(context.line.coords[0])
+    inside = context.line.interpolate(min(15.0, context.line.length / 2))
+    mouth_piece = min(lines, key=lambda piece: lines[piece].distance(mouth))
+    left = (_lech_ben(lines[mouth_piece], inside) > 0) != dao
+    row = group[(group[COL_BEN] == (GT_TRAI if left else GT_PHAI)) & group[COL_SONHA].notna()
+                & group["_xMatDuong"].notna() & group["_manhDuong"].isin(list(lines))]
+    if row.empty:
+        return None, False
+    row = row.loc[sorted(row.index, key=lambda index: float(row.at[index, COL_STT]))]
+    numbers = [int(number) for number in row[COL_SONHA]]
+    houses = []
+    for piece, x, y in zip(row["_manhDuong"], row["_xMatDuong"], row["_yMatDuong"]):
+        measure = lines[piece].project(Point(float(x), float(y)))
+        houses.append((piece, measure, lines[piece].interpolate(measure)))
+
+    # Road stretch between consecutive houses; the mouth belongs to the nearest one.
+    stretches = []
+    for (piece, start, a), (next_piece, end, b) in zip(houses, houses[1:]):
+        same = piece == next_piece and abs(start - end) > EPS
+        stretches.append(substring(lines[piece], start, end) if same else LineString([a, b]))
+    nearest = 0
+    if stretches:
+        distances = [stretch.distance(mouth) for stretch in stretches]
+        nearest = max(i for i, distance in enumerate(distances) if distance <= min(distances) + .01)
+
+    if nearest == 0 and (not stretches or stretches[0].project(mouth) <= .01):
+        # At or behind the first house: compare positions along the road.
+        piece, measure, foot = houses[0]
+        if piece == mouth_piece:
+            ahead = lines[piece].project(mouth) - measure
+        else:
+            ahead = diem_so_huong(foot, huong) - diem_so_huong(mouth, huong)
+        if (-ahead if dao else ahead) < -.01:
+            return numbers[0], False
+    if stretches and stretches[nearest].project(mouth) >= stretches[nearest].length - .01:
+        nearest += 1
+    return numbers[nearest], True
+
+
+def gan_so_hem(contexts, parents):
+    """
+    Give every unnumbered alley in contexts the number of the house at its mouth.
+
+    parents: {parent road key: (group, lines, huong, dao)} of the numbered main roads.
+    Returns (contexts with prefixes filled in, {alley key: reason to review}).
+    """
+    contexts, reasons, taken = dict(contexts), {}, {}
+    for key, context in contexts.items():
+        if context.prefix:
+            taken.setdefault((normalize_name(context.parent_name), context.prefix), []).append(key)
+    automatic = [key for key, context in contexts.items() if not context.prefix]
+    for key in automatic:
+        context = contexts[key]
+        parent = parents.get((normalize_name(context.parent_name), ""))
+        if parent is None:
+            reasons[key] = f"Chưa lấy được số hẻm: {context.parent_name} chưa được đánh số"
+            continue
+        number, before = can_dau_hem(*parent, context)
+        if number is None:
+            reasons[key] = f"Chưa lấy được số hẻm: {context.parent_name} không có căn nào cùng phía với hẻm"
+            continue
+        if not before:
+            reasons[key] = f"Số hẻm lấy theo căn {number} đứng sau miệng hẻm (không có căn đứng trước)"
+        contexts[key] = replace(context, prefix=str(number))
+        taken.setdefault((normalize_name(context.parent_name), str(number)), []).append(key)
+    for (_, prefix), keys in taken.items():
+        for key in keys:
+            if len(keys) > 1 and key in automatic:
+                others = ", ".join(contexts[other].name.split(" › ")[-1] for other in keys if other != key)
+                reasons[key] = "; ".join(filter(None, (reasons.get(key), f"Trùng số hẻm {prefix} với {others}")))
+    return contexts, reasons
 
 
 def format_house_numbers(out, contexts):
