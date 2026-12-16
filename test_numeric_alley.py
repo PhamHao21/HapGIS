@@ -1,0 +1,73 @@
+# -*- coding: utf-8 -*-
+"""tenHem given as a bare number (text or numeric column) means that alley number."""
+import tempfile
+import unittest
+from pathlib import Path
+
+import geopandas as gpd
+
+from app_service import chay_danh_so, kiem_tra_du_lieu
+from core_housenumber import COL_SONHA, process
+from route_catalog import alley_name, build_route_catalog, resolve_manual_selection
+from test_mouth_number import WEST_GAP, scene
+from test_point_parcels import LANE
+
+ALLEY = "Hẻm Y"
+
+
+def tables(house_value, road_value, blank=""):
+    houses, roads = scene({ALLEY: (-1, WEST_GAP)}, LANE)
+    for table, value in ((houses, house_value), (roads, road_value)):
+        table["tenHem"] = [value if name else blank for name in table["tenHem"]]
+    return houses, roads
+
+
+class NumericAlleyTests(unittest.TestCase):
+    def check(self, houses, roads, **kwargs):
+        report = kiem_tra_du_lieu(houses, roads, **kwargs)
+        self.assertEqual(report["errors"], [])
+        out = process(houses, roads, verbose=False, alley_contexts=report["_alley_contexts"], **kwargs)
+        so = dict(zip(out["ten"], out[COL_SONHA]))
+        self.assertEqual((so["w0"], so[f"{ALLEY}-trai"], so[f"{ALLEY}-phai"]), ("2", "18/1", "18/2"))
+
+    def test_names(self):
+        for value in (18, 18.0, "18", " 18 ", "18.0", "018", "Hẻm18", "hem 18", "HẺM  18"):
+            self.assertEqual(alley_name(value), "Hẻm 18", value)
+        for value in (None, float("nan"), "", 0, 0.0, "0"):
+            self.assertEqual(alley_name(value), "", value)
+        for value in ("Hẻm Nam Long", "Hẻm A1.4", "Ngõ 18", "18A", "Hẻm 18/2"):
+            self.assertEqual(alley_name(value), value)
+
+    def test_same_numbers_however_the_alley_is_written(self):
+        for house_value, road_value in (("18", "18"), ("18", "Hẻm 18"), ("HẺM 18", "Hẻm18"), ("hem 18", 18)):
+            for tick in (False, True):  # A numbered alley keeps its number in both modes.
+                self.check(*tables(house_value, road_value), tu_so_hem=tick)
+
+    def test_numeric_columns(self):
+        self.check(*tables(18, 18, blank=0))
+        self.check(*tables(18.0, "18", blank=None))
+
+    def test_manual_selection_accepts_the_number(self):
+        catalog = build_route_catalog(*tables("18", "Hẻm 18"))
+        self.assertEqual([item["label"] for item in catalog["items"]], ["A", "A › Hẻm 18"])
+        self.assertEqual(resolve_manual_selection(catalog, "A › 18"), [("a", "hẻm 18")])
+
+    def test_zero_only_column_in_one_layer_is_blank(self):
+        houses, roads = tables("", "")
+        houses["tenHem"] = 0
+        self.assertFalse(build_route_catalog(houses, roads.drop(columns="tenHem"))["hierarchical"])
+
+    def test_numeric_shapefile_keeps_source_values(self):
+        houses, roads = tables(18, 18, blank=0)
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [str(Path(folder) / name) for name in ("nha.shp", "duong.shp", "ra.gpkg")]
+            houses.to_file(paths[0])
+            roads.to_file(paths[1])
+            chay_danh_so(paths[0], None, paths[1], None, "", paths[2])
+            out = gpd.read_file(paths[2]).set_index("ten")
+        self.assertEqual(out.loc[f"{ALLEY}-trai", COL_SONHA], "18/1")
+        self.assertEqual((int(out.loc["w0", "tenHem"]), int(out.loc[f"{ALLEY}-trai", "tenHem"])), (0, 18))
+
+
+if __name__ == "__main__":
+    unittest.main()

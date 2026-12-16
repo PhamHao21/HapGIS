@@ -6,6 +6,9 @@ Tự lấy số hẻm theo căn đầu hẻm:
 - Thêm cột tenHemMoi (vd Hẻm 18); tenHem giữ nguyên. Không có căn đứng trước, trùng số hẻm hoặc không lấy được
   số thì ghi lý do vào canRaSoat. Không tích thì kết quả như cũ.
 
+Cột tenHem ghi mỗi số:
+- 18, Hẻm18, hem 18 đều hiểu là Hẻm 18, kể cả cột kiểu số; hai lớp ghi khác kiểu vẫn khớp nhau.
+
 Đảo chiều / chọn hướng đánh số:
 - Nút Đảo chiều… ở ô Chọn tuyến: đổi hướng riêng cho từng đường chính, bằng cách đảo chiều hoặc chọn một
   trong 8 hướng (hướng gần vuông góc với đường bị loại). Dãy lẻ/chẵn đổi theo chiều đi mới.

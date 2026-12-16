@@ -25,6 +25,21 @@ def display_name(value):
     return unicodedata.normalize("NFC", str(value).strip())
 
 
+def alley_name(value):
+    """
+    tenHem for display and identity: a bare number means that alley number.
+
+    18, 18.0, "18", "Hẻm18" and "hem 18" are all "Hẻm 18". 0 counts as blank, because
+    numeric Shapefile columns store empty cells as 0. Other names are left as they are.
+    """
+    text = display_name(value)
+    match = re.fullmatch(r"(?:(?:hẻm|hem)\s*)?([0-9]+)(?:\.0+)?", text, re.IGNORECASE)
+    if not match:
+        return text
+    number = int(match.group(1))
+    return f"Hẻm {number}" if number else ""
+
+
 def validate_route_schema(houses, roads):
     for table, label in ((houses, "thửa"), (roads, "đường")):
         if FIELD_ROUTE not in table.columns:
@@ -35,7 +50,7 @@ def validate_route_schema(houses, roads):
         present = houses if house_alley else roads
         # A tenHem column left entirely blank in only one layer carries no
         # alley information: fall back to the tenDuong-only schema.
-        if not present[FIELD_ALLEY].map(normalize_name).astype(bool).any():
+        if not present[FIELD_ALLEY].map(alley_name).astype(bool).any():
             return False
         missing = "đường" if house_alley else "thửa"
         raise ValueError(
@@ -46,13 +61,13 @@ def validate_route_schema(houses, roads):
 
 
 def route_key(parent, alley=""):
-    return normalize_name(parent), normalize_name(alley)
+    return normalize_name(parent), normalize_name(alley_name(alley))
 
 
 def route_key_series(table, hierarchical):
     parents = table[FIELD_ROUTE].map(normalize_name)
     if hierarchical:
-        alleys = table[FIELD_ALLEY].map(normalize_name)
+        alleys = table[FIELD_ALLEY].map(lambda value: normalize_name(alley_name(value)))
     else:
         alleys = pd.Series("", index=table.index, dtype="object")
     return pd.Series(list(zip(parents, alleys)), index=table.index, dtype="object")
@@ -60,7 +75,7 @@ def route_key_series(table, hierarchical):
 
 def route_label(parent, alley=""):
     parent = display_name(parent)
-    alley = display_name(alley)
+    alley = alley_name(alley)
     return f"{parent}{ROUTE_SEPARATOR}{alley}" if alley else parent
 
 
@@ -83,7 +98,7 @@ def build_route_catalog(houses, roads):
             table[FIELD_ALLEY] if hierarchical else [""] * len(table),
         ):
             if key in common:
-                displays.setdefault(key, (display_name(parent), display_name(alley)))
+                displays.setdefault(key, (display_name(parent), alley_name(alley)))
 
     grouped = {}
     for key in common:

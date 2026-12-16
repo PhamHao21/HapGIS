@@ -32,6 +32,8 @@ CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
   mà trường này có giá trị, tool chặn vì sai schema; trường tenHem để trống toàn bộ thì được bỏ qua.
 - Dữ liệu cũ không có tenHem ở cả hai lớp vẫn chạy bằng tên đầy đủ trong tenDuong,
   ví dụ Hẻm 17 Đường Quyết Thắng.
+- tenHem ghi mỗi số cũng được: 18, Hẻm18, hem 18 đều hiểu là Hẻm 18 (cột kiểu chữ hoặc kiểu số; số 0 coi như
+  để trống). Cột tenDuong của dữ liệu cũ không có tenHem thì vẫn phải bắt đầu bằng Hẻm/Hem và dấu cách.
 - Khóa tuyến là cặp (tenDuong, tenHem), nên Hẻm 1 của hai đường cha không bị nhập chung.
 - Tool chuẩn hóa Unicode, bỏ khoảng trắng đầu/cuối và không phân biệt hoa/thường.
   Tool vẫn phân biệt dấu, chính tả và khoảng trắng bên trong.

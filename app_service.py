@@ -10,11 +10,11 @@ from alley_numbering import parse_alley_name, prepare_alleys
 from route_catalog import (
     FIELD_ALLEY,
     build_route_catalog,
-    display_name,
     normalize_name,
     normalize_selected_keys,
     resolve_manual_selection,
     route_key_series,
+    route_label,
     selection_text,
     validate_route_schema,
 )
@@ -277,7 +277,7 @@ def kiem_tra_chong_lan_duong(houses, roads, house_keys, road_keys, common):
         labels = []
         for pos, ratio in zip(positions[mask][:OVERLAP_EXAMPLE_LIMIT], overlap[mask]):
             row = houses.iloc[pos]
-            route = " › ".join(filter(None, (display_name(row.get(field)) for field in (FIELD_ROUTE, FIELD_ALLEY))))
+            route = route_label(row.get(FIELD_ROUTE), row.get(FIELD_ALLEY))
             labels.append(f"dòng #{houses.index[pos]} ({route or 'không tên'}, {ratio:.0%} trên đường)")
         return "; ".join(labels)
 
@@ -301,7 +301,7 @@ def kiem_tra_chong_lan_duong(houses, roads, house_keys, road_keys, common):
 
 
 def _ten_tuyen(row):
-    return " › ".join(filter(None, (display_name(row.get(field)) for field in (FIELD_ROUTE, FIELD_ALLEY))))
+    return route_label(row.get(FIELD_ROUTE), row.get(FIELD_ALLEY))
 
 
 def la_hem(key, name):
