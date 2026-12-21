@@ -1,4 +1,24 @@
-HAPGIS v1.4 - RELEASE NOTES
+HAPGIS v1.5 - RELEASE NOTES
+
+Trường đầu ra theo cấu trúc thuộc tính mới (cauTrucDuLieuDanhSoNha.xlsx):
+- File kết quả có đúng 25 trường thửa đất theo thứ tự cấu trúc (maDinhDanh … toaDoY), thêm huong ở cuối.
+  Số nhà ghi vào soNha_ht (thay soNhaHienThi). Bỏ các trường bộ cũ tool tự tạo: object_ID, thuTuDiaChi,
+  maDinhDanhThua, tenThon, maTinh, maXa, soPhatHanhGCN, loaiCongTrinh.
+- Dữ liệu còn ghi tên trường cũ: giá trị được chép sang trường mới cùng nghĩa khi trường mới còn trống.
+- dienTich, toaDoX, toaDoY ghi kiểu số. Tên trường đều không quá 10 ký tự, Shapefile giữ nguyên tên.
+- Ô tích mới "Thêm trường rà soát" (ô Lưu kết quả, mặc định tích): thêm canRaSoat, tenHemMoi, tenNgachMoi.
+
+Ngách (tenNgach):
+- Trường tùy chọn tenNgach cho nhánh tẽ ra từ hẻm. Ngách đánh từ miệng ngách trên hẻm cha, trái lẻ phải chẵn:
+  Hẻm 18 · Ngách 5 ra 18/5/1, 18/5/2… Tim và polygon đều được.
+- Ngách chưa có số, tích Tự lấy số hẻm theo căn đầu hẻm: lấy số căn trên hẻm ngay trước miệng ngách, cùng phía
+  (căn 18/8 ra 18/8/1…), cột tenNgachMoi ghi tên mới. Hẻm cha chưa có số thì lấy số hẻm trước rồi tới ngách.
+- Kiểm tra dữ liệu báo lỗi tenNgach mà trống tenHem, thiếu hẻm cha trong lớp đường, chỉ một lớp có tenNgach.
+
+Sửa lỗi và nhận diện tên:
+- Thửa có tên tuyến không khớp đường nào không còn bị bỏ khỏi file kết quả khi chọn tuyến: vẫn giữ, chưa có
+  số, canRaSoat ghi "Không có đường cùng tên", nhật ký báo số lượng.
+- tenHem ghi Ngõ 18, Kiệt 18, Đường 1A Hẻm 18 hoặc Hẻm 18, Đường 1A đều hiểu là Hẻm 18.
 
 Tự lấy số hẻm theo căn đầu hẻm:
 - Ô tích mới ở ô Chọn tuyến. Hẻm chưa có số trong tên lấy số căn nhà ngay trước miệng hẻm, cùng phía với hẻm:
