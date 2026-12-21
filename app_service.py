@@ -9,6 +9,8 @@ import shapely
 from alley_numbering import parse_alley_name, prepare_alleys
 from route_catalog import (
     FIELD_ALLEY,
+    FIELD_NGACH,
+    ngach_name,
     build_route_catalog,
     normalize_name,
     normalize_selected_keys,
@@ -30,6 +32,7 @@ from core_housenumber import (
     COL_SO_CU,
     COL_SONHA,
     COL_TEN_HEM_MOI,
+    COL_TEN_NGACH_MOI,
     FIELD_ROUTE,
     KIEU_LAN,
     KIEU_POLYGON,
@@ -165,7 +168,7 @@ def lap_danh_muc_tuyen(house_path, house_layer, road_path, road_layer):
     """Load route attributes only and build the common road/alley tree."""
     def read(path, layer):
         fields = liet_ke_truong(path, layer)
-        columns = [FIELD_ROUTE] + ([FIELD_ALLEY] if FIELD_ALLEY in fields else [])
+        columns = [FIELD_ROUTE] + [field for field in (FIELD_ALLEY, FIELD_NGACH) if field in fields]
         return pyogrio.read_dataframe(
             path, columns=columns, read_geometry=False,
             **({"layer": layer} if layer else {}),
@@ -201,7 +204,11 @@ def loc_tuyen(
     selected = (normalize_selected_keys(catalog, route_keys) if route_keys is not None
                 else resolve_manual_selection(catalog, tuyen))
     selected = set(selected or common)
-    houses = houses[house_keys.isin(selected)].copy()
+    all_routes = selected >= common
+    parents = {key[0] for key in selected}
+    orphan = ~house_keys.isin(set(road_keys)) & house_keys.map(lambda key: key != ("", ""))
+    keep_orphan = orphan & (all_routes | house_keys.map(lambda key: key[0] in parents))
+    houses = houses[house_keys.isin(selected) | keep_orphan].copy()
     roads = roads[road_keys.isin(selected)].copy()
 
     if houses.empty:
@@ -277,7 +284,7 @@ def kiem_tra_chong_lan_duong(houses, roads, house_keys, road_keys, common):
         labels = []
         for pos, ratio in zip(positions[mask][:OVERLAP_EXAMPLE_LIMIT], overlap[mask]):
             row = houses.iloc[pos]
-            route = route_label(row.get(FIELD_ROUTE), row.get(FIELD_ALLEY))
+            route = route_label(row.get(FIELD_ROUTE), row.get(FIELD_ALLEY), row.get(FIELD_NGACH))
             labels.append(f"dòng #{houses.index[pos]} ({route or 'không tên'}, {ratio:.0%} trên đường)")
         return "; ".join(labels)
 
@@ -301,7 +308,7 @@ def kiem_tra_chong_lan_duong(houses, roads, house_keys, road_keys, common):
 
 
 def _ten_tuyen(row):
-    return route_label(row.get(FIELD_ROUTE), row.get(FIELD_ALLEY))
+    return route_label(row.get(FIELD_ROUTE), row.get(FIELD_ALLEY), row.get(FIELD_NGACH))
 
 
 def la_hem(key, name):
@@ -557,7 +564,8 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None,
     report["common_count"] = len(common)
     report["matched_count"] = int(house_keys.isin(common).sum())
     report["details"] += [
-        f"Trường chuẩn: {FIELD_ROUTE}" + (f" + {FIELD_ALLEY}" if hierarchical else "") + " ở cả hai lớp",
+        f"Trường chuẩn: {FIELD_ROUTE}" + (f" + {FIELD_ALLEY}" if hierarchical else "")
+        + (f" + {FIELD_NGACH}" if any(" › " in key[1] for key in common) else "") + " ở cả hai lớp",
         f"Phạm vi: {selection_text(catalog, route_keys) if route_keys is not None else tuyen.strip() or 'Tất cả giá trị'}",
         f"{len(selected_h):,} thửa · {len(selected_r):,} đối tượng đường · {len(common):,} giá trị chung",
         f"{report['matched_count']:,}/{len(selected_h):,} thửa có tuyến tương ứng.",
@@ -577,6 +585,14 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None,
         blanks = int(keys.map(lambda key: key == ("", "")).sum())
         if blanks:
             report["warnings"].append(f"{label}: {blanks:,} giá trị đối chiếu trống.")
+        if hierarchical and FIELD_NGACH in table.columns:
+            mo_coi = (table[FIELD_NGACH].map(ngach_name).astype(bool)
+                      & ~table[FIELD_ALLEY].map(lambda value: bool(str(value or "").strip())
+                                                 and str(value).strip() not in ("0", "0.0")))
+            if mo_coi.any():
+                report["errors"].append(
+                    f"{label}: {int(mo_coi.sum()):,} đối tượng có tenNgach nhưng trống tenHem; ngách phải "
+                    "ghi kèm hẻm cha ở tenHem.")
     diem = la_thua_diem(selected_h.geometry)
     if diem.any() and selected_h.geometry.geom_type.isin(LOAI_POLYGON).any():
         report["errors"].append(
@@ -617,22 +633,28 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None,
         report["_alley_contexts"] = contexts
         report["errors"].extend(errors)
         if tu_so_hem:
-            cho_so = {context.name: normalize_name(context.parent_name)
+            cho_so = {context.name: (context.khoa_cha or (normalize_name(context.parent_name), ""))
                       for context in contexts.values() if not context.prefix}
+            ngach = {context.name for context in contexts.values() if context.la_ngach}
             for row in rows:
-                if row["route"] in cho_so:
-                    row["prefix"] = "Theo căn đầu hẻm"
+                if row["route"] in cho_so and not row["prefix"].startswith("Theo số hẻm"):
+                    row["prefix"] = "Theo căn đầu ngách" if row["route"] in ngach else "Theo căn đầu hẻm"
             co_nha = {item["key"] for item in catalog["items"]}
-            thieu = sorted({ten for ten in cho_so.values()
-                            if (ten, "") in co_nha and (ten, "") not in selected_keys})
-            for ten in thieu:
-                label = next(item["label"] for item in catalog["items"] if item["key"] == (ten, ""))
+            thieu = sorted({cha for cha in cho_so.values() if cha in co_nha and cha not in selected_keys})
+            for cha in thieu:
+                label = next(item["label"] for item in catalog["items"] if item["key"] == cha)
+                loai = "hẻm" if cha[1] else "đường chính"
                 report["errors"].append(
-                    f"{label}: cần chọn cả đường chính để lấy số căn đầu hẻm. Hãy tích thêm {label}, "
-                    "hoặc bỏ tích Tự lấy số hẻm theo căn đầu hẻm.")
-            if cho_so:
+                    f"{label}: cần chọn cả {loai} để lấy số căn đầu {'ngách' if cha[1] else 'hẻm'}. "
+                    f"Hãy tích thêm {label}, hoặc bỏ tích Tự lấy số hẻm theo căn đầu hẻm.")
+            so_hem = len(set(cho_so) - ngach)
+            so_ngach = len(set(cho_so) & ngach)
+            if so_hem:
                 report["details"].append(
-                    f"Tự lấy số hẻm theo căn đầu hẻm: {len(cho_so):,} hẻm chưa có số trong tên.")
+                    f"Tự lấy số hẻm theo căn đầu hẻm: {so_hem:,} hẻm chưa có số trong tên.")
+            if so_ngach:
+                report["details"].append(
+                    f"Tự lấy số ngách theo căn đầu ngách: {so_ngach:,} ngách chưa có số hoặc hẻm cha chưa có số.")
         huong_errors, huong_details = _kiem_tra_huong_tuyen(
             selected_h, selected_r, house_keys, road_keys, selected_keys, huong_tuyen or {})
         report["errors"].extend(huong_errors)
@@ -647,10 +669,13 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None,
         report["parent_count"] = len({key[0] for key in selected_keys})
         report["alley_count"] = sum(bool(key[1]) for key in selected_keys) if hierarchical else sum(
             row.get("is_alley", True) for row in rows)
+        report["ngach_count"] = sum(context.la_ngach for context in contexts.values())
         report["reference_count"] = len(parent_refs)
         report["details"].append(
-            f"{report['parent_count']:,} đường cha · {report['alley_count']:,} hẻm đã chọn · "
-            f"{report['reference_count']:,} tuyến tham chiếu thực sự dùng."
+            f"{report['parent_count']:,} đường cha · "
+            f"{report['alley_count'] - report['ngach_count']:,} hẻm"
+            + (f" · {report['ngach_count']:,} ngách" if report["ngach_count"] else "")
+            + f" đã chọn · {report['reference_count']:,} tuyến tham chiếu thực sự dùng."
         )
     return report
 
@@ -661,13 +686,25 @@ def kiem_tra_nguon(house_path, house_layer, road_path, road_layer, tuyen="", rou
                             doc_nguon(road_path, road_layer), tuyen, route_keys, huong_tuyen, tu_so_hem)
 
 
-# Trường thuộc tính thửa đất theo quy định dữ liệu đầu ra, đúng thứ tự.
+# Trường thuộc tính thửa đất đầu ra, đúng thứ tự (cauTrucDuLieuDanhSoNha.xlsx), thêm huong
+# (hướng đánh số tool đã dùng) ở cuối.
+TRUONG_SO_NHA = "soNha_ht"  # số nhà hiển thị, dùng làm nhãn trên 3DG
 TRUONG_THUA_DAU_RA = [
-    "object_ID", "maBuuChinh", "maDinhDanhThua", "soNhaHienThi", "tenNgach", "tenHem",
-    "tenDuong", "tenThon", "maTinh", "maXa", "tenTinh", "tenXa", "tenChuHo",
-    "soPhatHanhGCN", "tenToaNha", "loaiCongTrinh", "huongNha", "toaDoX", "toaDoY",
-    "traiPhai", "thuTuDiaChi", "dienTich",
+    "maDinhDanh", "soTo", "soThua", "loaiDat", "dienTich", "tenChuHo", TRUONG_SO_NHA,
+    "tenNgach", "tenHem", "tenDuong", "tenAp", "tenXa", "tenTinh", "maBuuChinh",
+    "maDVHCXa", "maDVHCTinh", "tenToaNha", "loaiCongTr", "capDuong", "trucDuong", "viTri",
+    "huongNha", "traiPhai", "toaDoX", "toaDoY", "huong",
 ]
+# Trường rà soát (ô tích Thêm trường rà soát): lý do cần rà, tên hẻm/ngách theo số mới.
+TRUONG_RA_SOAT = ["canRaSoat", "tenHemMoi", "tenNgachMoi"]
+# Trường của bộ cũ: dữ liệu cũ còn ghi tên này thì giá trị được chép sang trường mới còn trống.
+TRUONG_CU = {
+    "maDinhDanh": "maDinhDanhThua", "tenAp": "tenThon", "maDVHCXa": "maXa",
+    "maDVHCTinh": "maTinh", "loaiCongTr": "loaiCongTrinh",
+}
+# Cột làm việc của tool, không đưa vào file kết quả.
+COT_NOI_BO = ["thuTuDiaChi"]
+TRUONG_SO = ("dienTich", "toaDoX", "toaDoY")  # Double/Real trong cấu trúc
 
 
 def _o_trong(series):
@@ -686,32 +723,27 @@ def _dien_cho_trong(series, values, digits):
     return series.where(~blank, values.round(digits).map(lambda v: f"{v:.{digits}f}"))
 
 
-def doc_object_id(path, layer=None):
-    """FID/OBJECTID của từng đối tượng nguồn, cùng thứ tự với doc_nguon; None nếu không đọc được."""
-    try:
-        ids = pyogrio.read_dataframe(path, columns=[], read_geometry=False, fid_as_index=True,
-                                     **({"layer": layer} if layer else {})).index
-    except Exception:
-        return None
-    return list(ids)
-
-
-def chuan_hoa_truong_dau_ra(out):
+def chuan_hoa_truong_dau_ra(out, truong_ra_soat=True):
     """
-    Đủ các trường thửa đất theo quy định (TRUONG_THUA_DAU_RA), đúng thứ tự.
+    Đủ các trường thửa đất theo cấu trúc (TRUONG_THUA_DAU_RA), đúng thứ tự.
 
-    Giữ nguyên giá trị nguồn; chỉ điền chỗ trống tính được từ hình học:
-    toaDoX/toaDoY = tâm thửa (centroid; thửa lõm có tâm nằm ngoài thì lấy một
-    điểm trong thửa), X = Easting, Y = Northing của CRS dữ liệu; dienTich = diện
-    tích hình học (m²); object_ID = thứ tự 1..n nếu nguồn không có. Các trường
-    khác của nguồn được giữ, xếp sau.
+    Số nhà tool đánh ghi vào soNha_ht. Giữ nguyên giá trị nguồn; chỉ điền chỗ trống
+    tính được từ hình học: toaDoX/toaDoY = tâm thửa (centroid; thửa lõm có tâm nằm
+    ngoài thì lấy một điểm trong thửa), X = Easting, Y = Northing của CRS dữ liệu;
+    dienTich = diện tích hình học (m²). Trường mới còn trống lấy giá trị trường cũ
+    cùng nghĩa (TRUONG_CU). truong_ra_soat: thêm canRaSoat, tenHemMoi, tenNgachMoi
+    sau các trường chuẩn. Các trường khác của nguồn được giữ, xếp sau cùng.
     """
     out = out.copy()
+    if COL_SONHA in out.columns:
+        out[TRUONG_SO_NHA] = out.pop(COL_SONHA)
+    out = out.drop(columns=[c for c in COT_NOI_BO if c in out.columns])
     for field in TRUONG_THUA_DAU_RA:
         if field not in out.columns:
             out[field] = None
-    if _o_trong(out["object_ID"]).all():
-        out["object_ID"] = range(1, len(out) + 1)
+    for field, cu in TRUONG_CU.items():
+        if cu in out.columns:
+            out[field] = out[field].where(~_o_trong(out[field]), out[cu])
     tam = out.geometry.centroid
     diem = gpd.GeoSeries(
         np.where(out.geometry.intersects(tam), tam.values, out.geometry.representative_point().values),
@@ -722,9 +754,19 @@ def chuan_hoa_truong_dau_ra(out):
         pass  # Thửa điểm không có diện tích hình học: giữ nguyên dienTich của nguồn.
     else:
         out["dienTich"] = _dien_cho_trong(out["dienTich"], out.geometry.area, 1)
+    for field in TRUONG_SO:
+        # Double/Real: cột toàn số (hoặc trống) ghi kiểu số; cột có chữ giữ nguyên để không mất giá trị.
+        blank = _o_trong(out[field])
+        numeric = pd.to_numeric(out[field].where(~blank), errors="coerce")
+        if numeric.notna().sum() == int((~blank).sum()):
+            out[field] = numeric.astype(float)
     geometry = out.geometry.name
-    rest = [c for c in out.columns if c not in TRUONG_THUA_DAU_RA and c != geometry]
-    return out[TRUONG_THUA_DAU_RA + rest + [geometry]]
+    review = [c for c in TRUONG_RA_SOAT if c in out.columns]
+    if not truong_ra_soat:
+        out = out.drop(columns=review)
+        review = []
+    rest = [c for c in out.columns if c not in TRUONG_THUA_DAU_RA + review and c != geometry]
+    return out[TRUONG_THUA_DAU_RA + review + rest + [geometry]]
 
 
 # Cột lý do cần rà lại từng thửa trên bản đồ (cách nhau "; "); trống = không có gì đáng nghi.
@@ -887,6 +929,7 @@ def chay_danh_so(
     route_keys=None,
     huong_tuyen=None,
     tu_so_hem=False,
+    truong_ra_soat=True,
 ):
     """
     Hàm chính mà app_gui.py sẽ gọi.
@@ -894,6 +937,7 @@ def chay_danh_so(
     huong_tuyen: {khóa tuyến: mã hướng trong TEN_HUONG} cho đường chính người dùng tự chọn
     hướng đánh số; tuyến không có trong dict thì tool tự xác định.
     tu_so_hem: hẻm không có số trong tên lấy số căn nhà ngay trước miệng hẻm, cùng phía.
+    truong_ra_soat: file kết quả có thêm canRaSoat, tenHemMoi, tenNgachMoi.
     """
 
     def ghi(text):
@@ -912,11 +956,6 @@ def chay_danh_so(
     )
 
     ghi(f"Đã đọc {len(houses)} thửa.")
-
-    if "object_ID" not in houses.columns:
-        object_ids = doc_object_id(house_path, house_layer)
-        if object_ids is not None and len(object_ids) == len(houses):
-            houses["object_ID"] = object_ids
 
     # ================================
     # ĐỌC ĐƯỜNG
@@ -1002,12 +1041,26 @@ def chay_danh_so(
             hem = (keys == key).to_numpy()
             if context.prefix or not hem.any():
                 continue
-            ten_moi, ly_do = out.loc[hem, COL_TEN_HEM_MOI].iloc[0], ly_do_so_hem[hem].iloc[0]
-            ghi(f"Số hẻm · {context.name} → {ten_moi if isinstance(ten_moi, str) else 'chưa có số'}"
+            ly_do = ly_do_so_hem[hem].iloc[0]
+            cot = COL_TEN_NGACH_MOI if context.la_ngach else COL_TEN_HEM_MOI
+            ten_moi = out.loc[hem, cot].iloc[0] if cot in out.columns else None
+            if not isinstance(ten_moi, str) and context.la_ngach:
+                so = out.loc[hem, COL_SONHA].dropna()
+                ten_moi = f"Ngách {so.iloc[0].rsplit('/', 1)[0]}" if len(so) and "/" in so.iloc[0] else None
+            if not isinstance(ten_moi, str) and not ly_do:
+                continue
+            ghi(f"Số {'ngách' if context.la_ngach else 'hẻm'} · {context.name} → "
+                f"{ten_moi if isinstance(ten_moi, str) else 'chưa có số'}"
                 + (f" · cần rà: {ly_do}" if ly_do else ""))
+    so_lech = int(out[COT_RA_SOAT].str.contains("Không có đường cùng tên", regex=False).sum())
+    if so_lech:
+        ghi(f"{so_lech:,} thửa không khớp tên tuyến nào trong lớp đường: vẫn giữ trong kết quả, "
+            f"chưa có số nhà mới (xem {COT_RA_SOAT}).")
     so_ra_soat = int((out[COT_RA_SOAT] != "").sum())
     if so_ra_soat:
-        ghi(f"{so_ra_soat:,} thửa cần rà lại trên bản đồ (lọc cột {COT_RA_SOAT} khác trống).")
+        ghi(f"{so_ra_soat:,} thửa cần rà lại trên bản đồ"
+            + (f" (lọc cột {COT_RA_SOAT} khác trống)." if truong_ra_soat
+               else "; tích Thêm trường rà soát để có cột canRaSoat ghi lý do."))
 
     # ================================
     # LƯU
@@ -1015,7 +1068,7 @@ def chay_danh_so(
 
     ghi("Đang ghi dữ liệu kết quả...")
 
-    out = chuan_hoa_truong_dau_ra(out)
+    out = chuan_hoa_truong_dau_ra(out, truong_ra_soat)
 
     luu_ket_qua(
         out,

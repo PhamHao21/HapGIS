@@ -1,5 +1,5 @@
 ============================================================
-HAPGIS v1.4
+HAPGIS v1.5
 CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 ============================================================
 
@@ -33,8 +33,12 @@ CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 - Dữ liệu cũ không có tenHem ở cả hai lớp vẫn chạy bằng tên đầy đủ trong tenDuong,
   ví dụ Hẻm 17 Đường Quyết Thắng.
 - tenHem ghi mỗi số cũng được: 18, Hẻm18, hem 18 đều hiểu là Hẻm 18 (cột kiểu chữ hoặc kiểu số; số 0 coi như
-  để trống). Cột tenDuong của dữ liệu cũ không có tenHem thì vẫn phải bắt đầu bằng Hẻm/Hem và dấu cách.
-- Khóa tuyến là cặp (tenDuong, tenHem), nên Hẻm 1 của hai đường cha không bị nhập chung.
+  để trống). Ngõ 18, Kiệt 18 và tên có kèm đường như Đường 1A Hẻm 18, Hẻm 18, Đường 1A cũng hiểu là Hẻm 18.
+  Cột tenDuong của dữ liệu cũ không có tenHem thì vẫn phải bắt đầu bằng Hẻm/Hem và dấu cách.
+- tenNgach là trường tùy chọn cho ngách (nhánh tẽ ra từ hẻm), xem mục NGÁCH bên dưới.
+- Khóa tuyến là bộ (tenDuong, tenHem, tenNgach), nên Hẻm 1 của hai đường cha không bị nhập chung.
+- Thửa có tên tuyến không khớp đường nào vẫn giữ trong file kết quả, không có số nhà mới, canRaSoat ghi
+  "Không có đường cùng tên"; nhật ký báo số thửa này.
 - Tool chuẩn hóa Unicode, bỏ khoảng trắng đầu/cuối và không phân biệt hoa/thường.
   Tool vẫn phân biệt dấu, chính tả và khoảng trắng bên trong.
 - Thửa là Polygon/MultiPolygon (ranh thửa) hoặc Point (mỗi căn nhà một điểm), hợp lệ, không rỗng.
@@ -83,10 +87,22 @@ Bước 6: Nhấn Bắt đầu đánh số ở thanh cuối cửa sổ; nhấn N
 
 4. ĐỊNH DẠNG ĐẦU RA KHUYẾN NGHỊ
 GeoPackage (.gpkg) được khuyến nghị vì giữ đầy đủ tên trường.
-soNhaHienThi có kiểu chuỗi: số thường là "1", số trong hẻm là "236/1".
-Thửa không có tuyến tương ứng vẫn để trống số nhà, không biến thành "None" hay "nan".
-traiPhai và thuTuDiaChi giữ ý nghĩa hiện tại; huong của hẻm là MIENG-HEM.
-canRaSoat (sau 22 trường quy định) ghi lý do thửa cần rà lại trên bản đồ, trống = không có gì đáng nghi:
+Trường thửa đất xuất theo đúng thứ tự cấu trúc thuộc tính (cauTrucDuLieuDanhSoNha.xlsx):
+  maDinhDanh, soTo, soThua, loaiDat, dienTich, tenChuHo, soNha_ht, tenNgach, tenHem, tenDuong,
+  tenAp, tenXa, tenTinh, maBuuChinh, maDVHCXa, maDVHCTinh, tenToaNha, loaiCongTr, capDuong,
+  trucDuong, viTri, huongNha, traiPhai, toaDoX, toaDoY, rồi huong (hướng đánh số tool đã dùng).
+  Tên trường đều không quá 10 ký tự nên Shapefile giữ nguyên tên.
+- soNha_ht là số nhà tool đánh, kiểu chuỗi: số thường là "1", số trong hẻm là "236/1", ngách "18/5/1".
+  Thửa không có tuyến tương ứng để trống số nhà, không biến thành "None" hay "nan".
+- traiPhai là TRAI/PHAI theo chiều đánh số; huong là mã hướng (vd B-N), của hẻm là MIENG-HEM.
+- toaDoX/toaDoY/dienTich còn trống thì điền từ hình học; dienTich, toaDoX, toaDoY ghi kiểu số
+  (cột nguồn có chữ thì giữ nguyên). Các trường khác giữ giá trị nguồn, trường thiếu được tạo trống.
+- Dữ liệu theo bộ trường cũ: maDinhDanhThua, tenThon, maXa, maTinh, loaiCongTrinh được chép sang
+  maDinhDanh, tenAp, maDVHCXa, maDVHCTinh, loaiCongTr khi trường mới còn trống.
+- Các trường khác của nguồn (vd soNhaCu, Id) được giữ, xếp sau cùng.
+Ô "Thêm trường rà soát" (ô 03, mặc định tích) thêm canRaSoat, tenHemMoi, tenNgachMoi ngay sau huong.
+Bỏ tích thì file kết quả chỉ có các trường theo cấu trúc; nhật ký vẫn báo số thửa cần rà.
+canRaSoat ghi lý do thửa cần rà lại trên bản đồ, trống = không có gì đáng nghi:
   "Cách <tuyến> N m, nằm dọc <tuyến khác>"  -> thửa nằm dọc đường khác, thường ghi sai tenDuong;
   "Cách <tuyến> N m, nằm sau đầu cụt tim"   -> tim đường thiếu đoạn hoặc thửa ghi sai tenDuong;
   "Cách <tuyến> N m, không có mặt tiền"     -> thửa phía sau, số chen vào dãy mặt tiền;
@@ -192,6 +208,22 @@ TỰ LẤY SỐ HẺM THEO CĂN ĐẦU HẺM (tùy chọn)
 - Hẻm đã có số trong tên (Hẻm 24) giữ nguyên số đó. Hẻm có tên riêng không số (Hẻm Nam Long) cũng được lấy số.
 - Phải chọn cả đường chính trong phạm vi chạy. Không tích ô này thì kết quả như cũ.
 
+NGÁCH (tenNgach, nhánh tẽ ra từ hẻm)
+- Theo Điều 3 VBHN 05/VBHN-BXD, ngách là lối đi có một đầu thông ra ngõ (hẻm), không thông thẳng ra đường.
+- Ghi dữ liệu: nhà và tim/polygon của ngách ghi tenDuong và tenHem của hẻm cha, thêm tenNgach. Hẻm cha để
+  tenNgach trống. Ví dụ ngách 5 của Hẻm 18 đường A: tenDuong = Đường A, tenHem = 18, tenNgach = 5.
+  tenNgach ghi 5, Ngách 5 hay ngach5 đều hiểu là Ngách 5; cả hai lớp phải cùng có trường tenNgach.
+- Số nhà: ngách ghi số thì nối sau số hẻm: Hẻm 18 · Ngách 5 → 18/5/1, 18/5/2…
+- Ngách chưa có số (tên tạm như Ngách A) và tích Tự lấy số hẻm theo căn đầu hẻm: lấy số căn trên hẻm đứng ngay
+  trước miệng ngách, cùng phía (căn 18/8 → 18/8/1, 18/8/2…), đúng Điều 7 khoản 2. Cột tenNgachMoi ghi tên mới
+  (vd Ngách 18/8). Không có căn đứng trước, hai ngách trùng số, hẻm cha chưa có số: ghi vào canRaSoat.
+- Hẻm cha chưa có số thì ngách chờ hẻm lấy số xong mới lấy số. Không tích ô tự lấy số mà hẻm cha không có số
+  thì ngách chỉ ghi số ngách (5/1, 5/2…) và ghi vào canRaSoat.
+- Miệng ngách là đầu ngách chạm hẻm cha: tim ngách phải có đầu cách tim hẻm tối đa 20 m; polygon ngách phải
+  chạm polygon hẻm. Đánh từ miệng ngách vào, trái lẻ phải chẵn, như hẻm.
+- Muốn tự lấy số ngách thì phải chọn cả hẻm cha (và đường chính nếu hẻm cũng tự lấy số).
+- Nhánh của ngách (sâu hơn một cấp) chưa có quy định; hiện ghi chung tenNgach thì được đánh như ngách phân nhánh.
+
 THỬA DẠNG ĐIỂM (Point, mỗi căn nhà một điểm)
 - Dùng khi không vẽ ranh thửa: chấm một điểm cho mỗi căn nhà, gán tenDuong (và tenHem nếu có) như thửa.
   Lớp đường giữ nguyên (polygon mặt đường hoặc tim đường). Có thể dùng chung với soNhaCu.
@@ -222,14 +254,14 @@ GIỮ SỐ NHÀ CÓ SẴN (trường soNhaCu, tùy chọn)
     "soNhaCu 3: không đủ số cho 2 thửa đứng trước"            -> số cũ sai hoặc thiếu chỗ;
     "soNhaCu 21 trùng mốc 21" / "soNhaCu '7A' không phải số nguyên dương";
     "soNhaCu chưa áp dụng: tuyến có mốc lỗi"                  -> mốc đúng nhưng tuyến có mốc khác lỗi.
-- Trường soNhaCu được giữ trong file kết quả để đối chiếu với soNhaHienThi.
+- Trường soNhaCu được giữ trong file kết quả để đối chiếu với soNha_ht.
 
 5. PHIÊN BẢN
-HAPGIS v1.4
+HAPGIS v1.5
 Tác giả: Phạm Gia Hào
 
 6. PHẠM VI KIỂM THỬ
-Phiên bản 1.4 đã được kiểm thử trên bộ dữ liệu hiện tại của dự án (Phong Điền, Châu Văn Liêm).
+Phiên bản 1.5 đã được kiểm thử trên bộ dữ liệu hiện tại của dự án (Phong Điền, Châu Văn Liêm).
 Một số hình học đặc biệt như vòng xuyến / vòng xoay chưa được kiểm thử đầy đủ.
 Nhánh đánh hẻm có kiểm thử tổng hợp cho nhiều hướng, hẻm rẽ góc/chữ U, mạng phân nhánh,
 hai đầu thông đường, polygon nhiều mảnh liền nhau, tọa độ lớn, lỗi hình học/miệng hẻm và xuất GPKG/Shapefile.

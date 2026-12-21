@@ -8,7 +8,7 @@ from pathlib import Path
 
 import geopandas as gpd
 
-from app_service import chay_danh_so, kiem_tra_du_lieu
+from app_service import TRUONG_SO_NHA, chay_danh_so, kiem_tra_du_lieu
 from core_housenumber import COL_SONHA, process
 from route_catalog import build_route_catalog
 from test_alley_numbering import alley_fixture
@@ -52,7 +52,7 @@ class BlankAlleyFieldTests(unittest.TestCase):
             blank_alley_houses(houses).to_file(source, layer="parcels", driver="GPKG")
             roads.to_file(source, layer="roads", driver="GPKG")
             out = chay_danh_so(str(source), "parcels", str(source), "roads", "", str(Path(tmp) / "out.gpkg"))
-            self.assertEqual(int(out[COL_SONHA].notna().sum()), 3)
+            self.assertEqual(int(out[TRUONG_SO_NHA].notna().sum()), 3)
 
 
 class BlankAlleyFieldGuiTests(unittest.TestCase):

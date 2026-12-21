@@ -10,7 +10,7 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 from alley_numbering import parse_alley_name
-from app_service import chay_danh_so, kiem_tra_du_lieu, luu_ket_qua
+from app_service import TRUONG_SO_NHA, chay_danh_so, kiem_tra_du_lieu, luu_ket_qua
 from core_housenumber import process, COL_SONHA, COL_BEN
 
 
@@ -276,7 +276,7 @@ class AlleyTests(unittest.TestCase):
             output = Path(tmp) / "out.gpkg"
             out = chay_danh_so(str(source), "parcels", str(source), "roads", "Hẻm 1 A", str(output))
             reread = gpd.read_file(output)
-            self.assertEqual(reread[COL_SONHA].tolist(), houses.expected.tolist())
+            self.assertEqual(reread[TRUONG_SO_NHA].tolist(), houses.expected.tolist())
             shp = Path(tmp) / "out.shp"
             luu_ket_qua(out, str(shp))
             reread = gpd.read_file(shp)

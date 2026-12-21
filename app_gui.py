@@ -17,11 +17,11 @@ from app_service import (
 from ui_widgets import DirectionDialog, RouteMultiSelect, SearchableCombo, StableScrollableFrame
 from data_rules import RULES, format_report
 from core_housenumber import FIELD_ROUTE, TEN_HUONG
-from route_catalog import FIELD_ALLEY
+from route_catalog import FIELD_ALLEY, FIELD_NGACH
 from alley_numbering import route_preview
 
 APP_NAME = "HAPGIS"
-APP_VERSION = "1.4"
+APP_VERSION = "1.5"
 APP_FULL_NAME = f"{APP_NAME} v{APP_VERSION}"
 ctk.set_appearance_mode("Light")
 ctk.set_default_color_theme("blue")
@@ -85,6 +85,7 @@ class AppDanhSoNha(ctk.CTk):
         self.huong_tuyen = {}  # {khóa tuyến: hướng người dùng chọn}
         self.huong_tu_dong = None  # hướng tool tự chọn, đọc khi mở cửa sổ Hướng
         self.so_hem_var = ctk.BooleanVar(self, False)  # hẻm chưa có số lấy số căn đầu hẻm
+        self.ra_soat_var = ctk.BooleanVar(self, True)  # thêm canRaSoat, tenHemMoi, tenNgachMoi
         self.output_var = tk.StringVar()
         self.value_var = tk.StringVar()
         self.tao_giao_dien()
@@ -272,7 +273,20 @@ class AppDanhSoNha(ctk.CTk):
         self.button(outrow, "Chọn nơi lưu", self.chon_output, secondary=True, width=94).grid(row=0, column=1)
         hint = self.label(output, "GeoPackage giữ đầy đủ tên trường dữ liệu.", 11, height=18, wraplength=350)
         hint.configure(text_color=MUTED)
-        hint.grid(row=5, column=0, sticky="w", padx=16, pady=(0, 12))
+        hint.grid(row=5, column=0, sticky="w", padx=16, pady=(0, 8))
+        self.check_ra_soat = ctk.CTkCheckBox(
+            output, text="Thêm trường rà soát", variable=self.ra_soat_var,
+            height=24, checkbox_width=18, checkbox_height=18, border_width=2,
+            fg_color=ACCENT, hover_color=HOVER, border_color=BORDER, text_color=INK,
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+        )
+        self.check_ra_soat.grid(row=6, column=0, sticky="w", padx=16)
+        self.controls.append(self.check_ra_soat)
+        ra_soat_hint = self.label(
+            output, "canRaSoat ghi lý do thửa cần xem lại trên bản đồ; tenHemMoi, tenNgachMoi ghi tên theo "
+            "số mới. Bỏ tích thì file kết quả chỉ có các trường theo cấu trúc.", 11, wraplength=350, justify="left")
+        ra_soat_hint.configure(text_color=MUTED)
+        ra_soat_hint.grid(row=7, column=0, sticky="w", padx=16, pady=(2, 12))
 
         self.log_panel = ctk.CTkFrame(self.shell, fg_color=CARD, corner_radius=12,
                                       border_width=1, border_color=BORDER)
@@ -674,6 +688,8 @@ class AppDanhSoNha(ctk.CTk):
         hierarchical = getattr(self, "schema_hierarchical", None)
         if self.truong_hop_le() and hierarchical is not None:
             schema = f"{FIELD_ROUTE} + {FIELD_ALLEY}" if hierarchical else FIELD_ROUTE
+            if hierarchical and getattr(self, "schema_ngach", False):
+                schema += f" + {FIELD_NGACH}"
             self.summary.configure(text=f"Khóa tuyến: {schema}\nHai lớp đã có schema đồng nhất.\n\nPhạm vi: {self.value_var.get().strip() or 'Tất cả giá trị'}")
         else:
             self.summary.configure(text="1. Chọn hai lớp có tenDuong\n2. Chọn giá trị tuyến\n3. Chọn nơi lưu kết quả")
@@ -742,10 +758,12 @@ class AppDanhSoNha(ctk.CTk):
                         self.ghi_log(error)
                     else:
                         self.schema_hierarchical = data["hierarchical"]
+                        self.schema_ngach = any(" › " in item["alley"] for item in data["items"])
                         self.entry_tuyen.configure(catalog=data)
                         self.entry_tuyen.select_all()
                         count = len(data["items"])
-                        schema = "tenDuong + tenHem" if data["hierarchical"] else "tenDuong (dữ liệu cũ)"
+                        schema = ("tenDuong + tenHem" + (" + tenNgach" if self.schema_ngach else "")
+                                  if data["hierarchical"] else "tenDuong (dữ liệu cũ)")
                         self.field_hint.configure(text=f"{count} tuyến chung · Schema {schema}." if count else "Không có khóa tuyến chung. Hãy kiểm tra lại tên ở hai lớp.")
                     self.cap_nhat_san_sang()
                 else:
@@ -771,7 +789,8 @@ class AppDanhSoNha(ctk.CTk):
                         source["fields"] = data
                         source["ready"] = FIELD_ROUTE in data
                         if source["ready"]:
-                            suffix = " + tenHem" if FIELD_ALLEY in data else ""
+                            suffix = "".join(f" + {field}" for field in (FIELD_ALLEY, FIELD_NGACH)
+                                             if field in data)
                             kind_text = f" · {geometry_text}" if geometry_text else ""
                             source["hint"].configure(text=f"Layer sẵn sàng · Có tenDuong{suffix}{kind_text}")
                         else:
@@ -806,6 +825,7 @@ class AppDanhSoNha(ctk.CTk):
             route_keys=self.entry_tuyen.get_route_keys(),
             huong_tuyen=dict(self.huong_tuyen),
             tu_so_hem=self.so_hem_var.get(),
+            truong_ra_soat=self.ra_soat_var.get(),
             out_path=self.output_var.get().strip(),
         )
         out = params["out_path"]
@@ -835,7 +855,8 @@ class AppDanhSoNha(ctk.CTk):
             widget.configure(state="disabled")
         self.progress.configure(mode="indeterminate")
         self.progress.start()
-        schema = f"{FIELD_ROUTE} + {FIELD_ALLEY}" if FIELD_ALLEY in house["fields"] else FIELD_ROUTE
+        schema = "".join([FIELD_ROUTE] + [f" + {field}" for field in (FIELD_ALLEY, FIELD_NGACH)
+                                          if field in house["fields"]])
         self.ghi_log(f"Trường chuẩn: {schema} ở cả hai lớp")
         self.ghi_log(f"Phạm vi: {self.value_var.get().strip() or 'Tất cả'}")
         def run():

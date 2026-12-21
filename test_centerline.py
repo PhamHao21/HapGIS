@@ -10,7 +10,7 @@ from shapely.affinity import rotate, translate
 from shapely.geometry import LineString, MultiLineString, Polygon
 from shapely.ops import substring
 
-from app_service import chay_danh_so, kiem_tra_du_lieu
+from app_service import TRUONG_SO_NHA, chay_danh_so, kiem_tra_du_lieu
 from core_housenumber import COL_BEN, COL_SONHA, process
 
 CRS = "EPSG:3405"  # VN-2000 projected, metres.
@@ -211,7 +211,7 @@ class CenterlineFileTests(unittest.TestCase):
                     chay_danh_so(str(gpkg), "parcels", str(road_path), road_layer, "", str(output),
                                  log=log.append)
                     saved = gpd.read_file(output)
-                    self.assertEqual(list(zip(saved[COL_BEN], saved[COL_SONHA])), expected)
+                    self.assertEqual(list(zip(saved[COL_BEN], saved[TRUONG_SO_NHA])), expected)
                     self.assertTrue(any("thử nghiệm" in line for line in log), log)
 
 

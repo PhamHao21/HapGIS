@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-HAPGIS Core 1.4
+HAPGIS Core 1.5
 ---------------
 Thuật toán đánh số nhà tự động trên dữ liệu GIS.
 
@@ -19,7 +19,7 @@ Lưu ý:
 """
 
 CORE_NAME = "HAPGIS"
-CORE_VERSION = "1.4"
+CORE_VERSION = "1.5"
 
 import heapq
 import math
@@ -70,6 +70,7 @@ COL_SO_CU = "soNhaCu"
 COL_LY_DO_SO_CU = "_lyDoSoCu"
 # Che do tu lay so hem theo can dau hem: ten hem moi (vd "Hẻm 18") va ly do can ra lai.
 COL_TEN_HEM_MOI = "tenHemMoi"
+COL_TEN_NGACH_MOI = "tenNgachMoi"
 COL_LY_DO_SO_HEM = "_lyDoSoHem"
 
 GT_TRAI = "TRAI"
@@ -4656,7 +4657,7 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
     huong_chon = huong_chon or {}
 
     from route_catalog import (
-        FIELD_ALLEY, route_key_series, route_label, validate_route_schema,
+        FIELD_ALLEY, FIELD_NGACH, route_key_series, route_label, validate_route_schema,
     )
     hierarchical = validate_route_schema(houses, roads)
 
@@ -4670,7 +4671,9 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
     houses = vung_cho_thua_diem(houses)
     houses["_diemGoc"] = diem_goc
 
-    from alley_numbering import prepare_alleys, number_alley, format_house_numbers, gan_so_hem
+    from alley_numbering import (
+        prepare_alleys, number_alley, format_house_numbers, gan_so_hem, gan_so_ngach,
+    )
 
     if alley_contexts is None:
         reference_roads = roads if reference_roads is None else reference_roads
@@ -4689,9 +4692,11 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
     road_keys = route_key_series(roads, hierarchical)
     route_names = {}
     alley_values = houses[FIELD_ALLEY] if hierarchical else [""] * len(houses)
-    for key, parent, alley in zip(house_keys, houses[FIELD_ROUTE], alley_values):
+    ngach_values = (houses[FIELD_NGACH] if hierarchical and FIELD_NGACH in houses.columns
+                    else [""] * len(houses))
+    for key, parent, alley, ngach in zip(house_keys, houses[FIELD_ROUTE], alley_values, ngach_values):
         if key != ("", ""):
-            route_names.setdefault(key, route_label(parent, alley))
+            route_names.setdefault(key, route_label(parent, alley, ngach))
 
     houses[COL_BEN] = None
     houses[COL_STT] = None
@@ -4706,6 +4711,8 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
     debug_access = []
     duong_da_danh = {}  # {khoa duong chinh: (group, reference line, huong, dao chieu)}
     hem_cho_so = []  # (vi tri trong results, khoa, group) cua hem cho so can dau hem
+    ngach_cho = []  # (vi tri, khoa, group) cua ngach cho so cua hem cha
+    hem_da_danh = {}  # {khoa hem: group da danh so} de ngach lay so can dau ngach
 
     for road_key, group in houses.groupby("_khoa", dropna=False):
         group = group.copy()
@@ -4736,11 +4743,17 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
 
         if road_key in alley_contexts:
             context = alley_contexts[road_key]
+            if context.la_ngach and not context.prefix:
+                ngach_cho.append((len(results), road_key, group))
+                results.append(None)
+                continue
             if tu_so_hem and not context.prefix:
                 hem_cho_so.append((len(results), road_key, group))
                 results.append(None)
                 continue
-            results.append(ap_dung_so_nha_cu(number_alley(group, context), context.prefix))
+            group = ap_dung_so_nha_cu(number_alley(group, context), context.prefix)
+            hem_da_danh[road_key] = group
+            results.append(group)
             continue
 
         kieu = kieu_hinh_hoc_tuyen(road.geometry)
@@ -5181,19 +5194,34 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
         results.append(group)
         duong_da_danh[road_key] = (group, lines_theo_manh, huong, dao)
 
+    khoa_cho, ly_do_so_hem = set(), {}
     if tu_so_hem:
         # So duong chinh da chot (ke ca dao chieu, soNhaCu) -> hem moi lay so duoc.
         khoa_cho = {key for _, key, _ in hem_cho_so}
         alley_contexts, ly_do_so_hem = gan_so_hem(alley_contexts, duong_da_danh)
         for vi_tri, road_key, group in hem_cho_so:
             context = alley_contexts[road_key]
+            results[vi_tri] = hem_da_danh[road_key] = ap_dung_so_nha_cu(
+                number_alley(group, context), context.prefix)
+    ngach_tu_so = set()
+    if ngach_cho:
+        # Hem da chot so -> ngach lay so hem cha (so trong tenNgach, hoac can dau ngach).
+        ngach_tu_so = {key for _, key, _ in ngach_cho if not alley_contexts[key].so_ngach}
+        alley_contexts, ly_do_ngach = gan_so_ngach(alley_contexts, hem_da_danh, tu_so_hem)
+        ly_do_so_hem.update(ly_do_ngach)
+        for vi_tri, road_key, group in ngach_cho:
+            context = alley_contexts[road_key]
             results[vi_tri] = ap_dung_so_nha_cu(number_alley(group, context), context.prefix)
+    if tu_so_hem or ly_do_so_hem:
         for vi_tri, group in enumerate(results):
             key = group["_khoa"].iloc[0]
             so_hem = alley_contexts[key].prefix if key in khoa_cho else ""
+            so_ngach = alley_contexts[key].prefix if key in ngach_tu_so else ""
             results[vi_tri] = group.assign(**{
-                COL_TEN_HEM_MOI: f"Hẻm {so_hem}" if so_hem else None,
-                COL_LY_DO_SO_HEM: ly_do_so_hem.get(key, "") if key in khoa_cho else "",
+                **({COL_TEN_HEM_MOI: f"Hẻm {so_hem}" if so_hem else None} if tu_so_hem else {}),
+                **({COL_TEN_NGACH_MOI: f"Ngách {so_ngach}" if so_ngach else None}
+                   if tu_so_hem and ngach_tu_so else {}),
+                COL_LY_DO_SO_HEM: ly_do_so_hem.get(key, ""),
             })
 
     if not results:
@@ -5239,6 +5267,8 @@ def process(houses, roads, verbose=True, reference_roads=None, alley_contexts=No
             "_cachChieu",
             "_doanTham",
             "_thuTuNguon",
+            "_doDaiHem",
+            "_canhHem",
         ]
         if c in out.columns
     ]

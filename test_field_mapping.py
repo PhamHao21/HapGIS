@@ -9,6 +9,7 @@ from geopandas.testing import assert_geodataframe_equal
 from shapely.geometry import box
 
 from app_service import (
+    TRUONG_SO_NHA,
     chay_danh_so, doc_nguon, gia_tri_chung, liet_ke_gia_tri,
     liet_ke_layer, liet_ke_truong, loc_tuyen,
 )
@@ -85,7 +86,7 @@ class RouteSchemaTests(unittest.TestCase):
             reread = gpd.read_file(output)
             self.assertEqual(len(out), 2)
             self.assertEqual(len(reread), 2)
-            self.assertTrue(reread[COL_SONHA].notna().all())
+            self.assertTrue(reread[TRUONG_SO_NHA].notna().all())
             self.assertEqual(reread.tenDuong.tolist(), [" H9 ", "h9"])
 
     def test_numeric_values_and_nulls(self):

@@ -21,8 +21,8 @@ from core_housenumber import (
     GT_TRAI, GT_PHAI, STEP, MAT_TIEN_TIM_BAND_M, diem_so_huong, khoa_ten, lay_cac_line,
 )
 from route_catalog import (
-    FIELD_ALLEY, normalize_name, route_key_series, route_label,
-    validate_route_schema,
+    FIELD_ALLEY, FIELD_NGACH, ROUTE_SEPARATOR, alley_name, normalize_name, route_key_series,
+    route_label, split_alley_path, validate_route_schema,
 )
 
 EPS = 1e-7  # Numerical geometry tolerance only.
@@ -46,6 +46,14 @@ class AlleyRoute:
     network_edges: tuple = ()
     branch_count: int = 0
     warnings: tuple = ()
+    # Ngách (branch of a hẻm): key of the parent hẻm, and the ngách's own number from
+    # tenNgach while its prefix still waits for the hẻm number.
+    khoa_cha: tuple = ()
+    so_ngach: str = ""
+
+    @property
+    def la_ngach(self):
+        return bool(self.khoa_cha and self.khoa_cha[1])
 
 
 @dataclass(frozen=True)
@@ -70,9 +78,27 @@ def parse_alley_name(value):
     return AlleyName(True, "", tail)
 
 
+def _so_ngach(value):
+    """Number of a ngách from its tenNgach display ("Ngách 5" -> "5"), "" for a named ngách."""
+    match = re.fullmatch(r"(?:ngách|ngach)\s+([0-9]+)", str(value or "").strip(), re.IGNORECASE)
+    return match.group(1) if match else ""
+
+
 def route_preview(value, tu_so_hem=False):
     if not str(value or "").strip():
         return "Tất cả tuyến · Xem nhận diện hẻm trong Kiểm tra dữ liệu."
+    if ROUTE_SEPARATOR.strip() in str(value):
+        hem, ngach = (part.strip() for part in str(value).split(ROUTE_SEPARATOR.strip(), 1))
+        try:
+            so_hem = parse_alley_name(alley_name(hem)).prefix
+        except ValueError:
+            so_hem = ""
+        so = _so_ngach(ngach)
+        if so and so_hem:
+            return f"Ngách {so_hem}/{so} · Mẫu số: {so_hem}/{so}/1, {so_hem}/{so}/2…"
+        if tu_so_hem and not so:
+            return "Ngách không có số · Lấy theo căn đầu ngách, ví dụ 18/5/1, 18/5/2…"
+        return "Ngách · Số lấy theo số hẻm cha, ví dụ 18/5/1, 18/5/2…"
     try:
         parsed = parse_alley_name(value)
     except ValueError as exc:
@@ -329,7 +355,7 @@ def _entrances(polygon, line, road_groups, own_key, tolerant_parent_keys=None,
         digitizing_warning = ""
         if exact_contact:
             contact = polygon.intersection(geometry)
-            if _label_is_alley(name) and _thin_polygon_overlap(contact):
+            if key not in tolerant_parent_keys and _label_is_alley(name) and _thin_polygon_overlap(contact):
                 warnings.append(
                     f"Sai số digitize được chấp nhận · Bỏ qua dải chồng mỏng với '{name}' (≤ 10 cm)"
                 )
@@ -444,7 +470,7 @@ def resolve_alley(name, parsed, road_groups, own_key=None, explicit_parent_key=N
             candidate for candidate in road_groups
             if (isinstance(candidate, tuple) and len(candidate) == 2
                 and candidate[0] == explicit_parent_key[0] and candidate[1]
-                and candidate != key)
+                and candidate not in (key, explicit_parent_key))
         }
     elif parsed.parent_hint:
         sibling_keys = set()
@@ -613,7 +639,9 @@ def prepare_alleys(route_keys, reference_roads, hierarchical=None):
             continue
         grouped_indices.setdefault(key, []).append(index)
         row = reference_roads.loc[index]
-        displays.setdefault(key, route_label(row[FIELD_ROUTE], row[FIELD_ALLEY] if hierarchical else ""))
+        displays.setdefault(key, route_label(
+            row[FIELD_ROUTE], row[FIELD_ALLEY] if hierarchical else "",
+            row[FIELD_NGACH] if hierarchical and FIELD_NGACH in reference_roads.columns else ""))
 
     # Old callers may still pass full tenDuong strings.
     normalized = []
@@ -646,11 +674,20 @@ def prepare_alleys(route_keys, reference_roads, hierarchical=None):
 
     for key in normalized:
         parent_key, alley_key = key
+        hem_key, ngach_key = split_alley_path(alley_key) if hierarchical else (alley_key, "")
+        # Ngách: its parent is the hẻm (same tenDuong and tenHem, blank tenNgach).
+        khoa_cha = (parent_key, hem_key) if ngach_key else (parent_key, "")
         name = displays.get(key, route_label(*key))
         source_name = displays.get(key, name)
         parse_value = source_name.split(" › ", 1)[1] if hierarchical and " › " in source_name else source_name
+        so_ngach = ""
         try:
-            parsed = parse_alley_name(parse_value)
+            if ngach_key:
+                so_ngach = _so_ngach(parse_value.split(ROUTE_SEPARATOR.strip(), 1)[1])
+                so_hem = parse_alley_name(alley_name(parse_value.split(ROUTE_SEPARATOR.strip(), 1)[0])).prefix
+                parsed = AlleyName(True, f"{so_hem}/{so_ngach}" if so_hem and so_ngach else "")
+            else:
+                parsed = parse_alley_name(parse_value)
         except ValueError as exc:
             errors.append(str(exc))
             rows.append(dict(route=name, prefix="—", parent="—", status=str(exc), is_alley=True))
@@ -658,14 +695,16 @@ def prepare_alleys(route_keys, reference_roads, hierarchical=None):
         is_alley = bool(alley_key) if hierarchical else parsed.is_alley
         if not is_alley:
             continue
-        row = dict(route=name, prefix=parsed.prefix or "Không số", parent="—", status="", is_alley=True)
+        row = dict(route=name, prefix=parsed.prefix or ("Theo số hẻm" if so_ngach else "Không số"),
+                   parent="—", status="", is_alley=True)
+        cha = "hẻm cha có tenNgach trống" if ngach_key else "đường chính có tenHem trống"
         try:
             own = union_for(key)
             if own[1].geom_type in LINE_TYPES:
                 if hierarchical:
-                    parent_keys = [(parent_key, "")]
+                    parent_keys = [khoa_cha]
                     if parent_keys[0] not in grouped_indices:
-                        raise ValueError("thiếu đường chính có tenHem trống để làm đường cha")
+                        raise ValueError(f"thiếu {cha} để làm đường cha")
                 elif parsed.parent_hint:
                     parent_keys = [
                         candidate for candidate, label in displays.items()
@@ -690,9 +729,9 @@ def prepare_alleys(route_keys, reference_roads, hierarchical=None):
                 explicit_parent_key = None
                 tolerant_parent_keys = set()
                 if hierarchical:
-                    explicit_parent_key = (parent_key, "")
+                    explicit_parent_key = khoa_cha
                     if explicit_parent_key not in grouped_indices:
-                        raise ValueError("thiếu polygon đường chính có tenHem trống để làm đường cha")
+                        raise ValueError(f"thiếu polygon {cha} để làm đường cha")
                     relevant[explicit_parent_key] = union_for(explicit_parent_key)
                     if relevant[explicit_parent_key][1].geom_type not in ("Polygon", "MultiPolygon"):
                         raise ValueError(f"đường cha '{relevant[explicit_parent_key][0]}' là tim đường "
@@ -709,7 +748,10 @@ def prepare_alleys(route_keys, reference_roads, hierarchical=None):
                             neighbours = spatial_index.query(own[1])
                         neighbour_keys = {ref_keys.iloc[pos] for pos in neighbours}
                         for candidate in neighbour_keys - {key, explicit_parent_key, ("", "")}:
-                            if candidate[1]:
+                            # A hẻm's own ngách join it in the middle; they are not its entrance.
+                            if candidate[1] and not (
+                                    not ngach_key and candidate[0] == parent_key
+                                    and split_alley_path(candidate[1])[0] == hem_key):
                                 relevant[candidate] = union_for(candidate)
                 else:
                     own_geometry = own[1]
@@ -753,9 +795,11 @@ def prepare_alleys(route_keys, reference_roads, hierarchical=None):
                 context = resolve_alley(
                     name, parsed, relevant, key, explicit_parent_key,
                     tolerant_parent_keys=tolerant_parent_keys)
+            if hierarchical:
+                context = replace(context, khoa_cha=khoa_cha, so_ngach=so_ngach)
             contexts[key] = context
             warning = " · ".join(context.warnings)
-            status = "Từ miệng hẻm vào trong · Trái lẻ / phải chẵn"
+            status = ("Từ miệng ngách vào trong" if ngach_key else "Từ miệng hẻm vào trong") + " · Trái lẻ / phải chẵn"
             if warning:
                 status += " · ⚠ " + warning
             row.update(parent=context.parent_name, status=status, warning=warning)
@@ -838,12 +882,18 @@ def number_alley(group, context):
         for previous, current in zip(ordered, ordered[1:]):
             if not context.branch_count and abs(previous[2] - current[2]) <= EPS:
                 raise ValueError(f"{context.name}: hai thửa cùng vị trí dọc hẻm; cần kiểm tra mặt tiền")
-        for rank, (index, _, _, _) in enumerate(ordered, 1):
+        for rank, (index, _, measure, branch) in enumerate(ordered, 1):
+            group.at[index, COL_DO_DAI_HEM] = measure
+            group.at[index, COL_CANH_HEM] = branch
             group.at[index, COL_BEN] = side
             group.at[index, COL_STT] = STEP * rank
             group.at[index, COL_SONHA] = 2 * rank - 1 if side == GT_TRAI else 2 * rank
             group.at[index, COL_HUONG] = "MIENG-HEM"
     return group
+
+
+COL_DO_DAI_HEM = "_doDaiHem"  # distance (m) from the alley mouth to the house frontage
+COL_CANH_HEM = "_canhHem"  # network edge of the frontage (0 for an unbranched alley)
 
 
 def _lech_ben(line, point):
@@ -914,9 +964,9 @@ def gan_so_hem(contexts, parents):
     """
     contexts, reasons, taken = dict(contexts), {}, {}
     for key, context in contexts.items():
-        if context.prefix:
+        if context.prefix and not context.la_ngach:
             taken.setdefault((normalize_name(context.parent_name), context.prefix), []).append(key)
-    automatic = [key for key, context in contexts.items() if not context.prefix]
+    automatic = [key for key, context in contexts.items() if not context.prefix and not context.la_ngach]
     for key in automatic:
         context = contexts[key]
         parent = parents.get((normalize_name(context.parent_name), ""))
@@ -936,6 +986,100 @@ def gan_so_hem(contexts, parents):
             if len(keys) > 1 and key in automatic:
                 others = ", ".join(contexts[other].name.split(" › ")[-1] for other in keys if other != key)
                 reasons[key] = "; ".join(filter(None, (reasons.get(key), f"Trùng số hẻm {prefix} với {others}")))
+    return contexts, reasons
+
+
+def _duong_toi(edges, edge_index):
+    """Indices of the network edges from the alley mouth up to and including edge_index."""
+    path, current = {edge_index}, edges[edge_index]
+    while True:
+        start = current.line.coords[0]
+        previous = [i for i, edge in enumerate(edges) if i not in path and edge.line.coords[-1] == start]
+        if not previous:
+            return path
+        path.add(previous[0])
+        current = edges[previous[0]]
+
+
+def can_dau_ngach(group, hem, ngach):
+    """
+    Number a ngách takes from its (already numbered) hẻm: the hẻm house just before the
+    ngách mouth, on the ngách's side, along the path from the hẻm mouth.
+
+    Returns (display number such as "18/5", True if that house is before the mouth),
+    (number of the first house after the mouth, False), or (None, False) when the
+    ngách's side of the hẻm has no numbered house.
+    """
+    mouth = Point(ngach.line.coords[0])
+    inside = ngach.line.interpolate(min(15.0, ngach.line.length / 2))
+    if hem.branch_count:
+        measure, edge, foot, dx, dy = _network_position(mouth, hem.network_edges)
+        path = _duong_toi(hem.network_edges, edge)
+    else:
+        line = hem.line
+        measure = line.project(mouth)
+        foot = line.interpolate(measure)
+        delta = min(.25, line.length / 100)
+        a = line.interpolate(max(0, measure - delta))
+        b = line.interpolate(min(line.length, measure + delta))
+        dx, dy, path = b.x - a.x, b.y - a.y, {0}
+    side = GT_TRAI if dx * (inside.y - foot.y) - dy * (inside.x - foot.x) > 0 else GT_PHAI
+    if COL_DO_DAI_HEM not in group.columns:
+        return None, False
+    row = group[(group[COL_BEN] == side) & group[COL_SONHA].notna() & group[COL_DO_DAI_HEM].notna()]
+    if row.empty:
+        return None, False
+    houses = sorted((float(at), int(edge_index), int(number)) for at, edge_index, number in
+                    zip(row[COL_DO_DAI_HEM], row[COL_CANH_HEM], row[COL_SONHA]))
+    before = [house for house in houses if house[1] in path and house[0] <= measure + .01]
+    if before:
+        number, found = before[-1][2], True
+    else:
+        number, found = min(houses, key=lambda house: (abs(house[0] - measure), house[0]))[2], False
+    return (f"{hem.prefix}/{number}" if hem.prefix else str(number)), found
+
+
+def gan_so_ngach(contexts, hem_groups, tu_so_hem):
+    """
+    Prefix of every ngách that does not have one yet, once its hẻm is numbered.
+
+    A ngách numbered in tenNgach (5) takes "<hẻm number>/5". With tu_so_hem, an
+    unnumbered ngách takes the number of the hẻm house at its mouth (18/5).
+    hem_groups: {hẻm key: numbered parcels}. Returns (contexts, {ngách key: reason}).
+    """
+    contexts, reasons, taken = dict(contexts), {}, {}
+    for key, context in list(contexts.items()):
+        if not context.la_ngach:
+            continue
+        hem = contexts.get(context.khoa_cha)
+        ten_hem = context.name.rsplit(ROUTE_SEPARATOR, 1)[0]
+        if not context.prefix and context.so_ngach:
+            hem_prefix = hem.prefix if hem is not None else ""
+            if hem_prefix:
+                contexts[key] = replace(context, prefix=f"{hem_prefix}/{context.so_ngach}")
+            else:
+                contexts[key] = replace(context, prefix=context.so_ngach)
+                reasons[key] = f"{ten_hem} chưa có số; số ngách chỉ ghi {context.so_ngach}"
+        elif not context.prefix and tu_so_hem:
+            group = hem_groups.get(context.khoa_cha)
+            if hem is None or group is None:
+                reasons[key] = f"Chưa lấy được số ngách: {ten_hem} chưa được đánh số"
+                continue
+            number, before = can_dau_ngach(group, hem, context)
+            if number is None:
+                reasons[key] = f"Chưa lấy được số ngách: {ten_hem} không có căn nào cùng phía với ngách"
+                continue
+            if not before:
+                reasons[key] = f"Số ngách lấy theo căn {number} đứng sau miệng ngách (không có căn đứng trước)"
+            contexts[key] = replace(context, prefix=number)
+        if contexts[key].prefix:
+            taken.setdefault((context.khoa_cha, contexts[key].prefix), []).append(key)
+    for (_, prefix), keys in taken.items():
+        if len(keys) < 2:
+            continue
+        for key in keys:
+            others = ", ".join(contexts[other].name.split(ROUTE_SEPARATOR)[-1] for other in keys if other != key)
+            reasons[key] = "; ".join(filter(None, (reasons.get(key), f"Trùng số ngách {prefix} với {others}")))
     return contexts, reasons
 
 

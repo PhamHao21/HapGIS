@@ -6,7 +6,7 @@ from pathlib import Path
 
 import geopandas as gpd
 
-from app_service import chay_danh_so, kiem_tra_du_lieu
+from app_service import TRUONG_SO_NHA, chay_danh_so, kiem_tra_du_lieu
 from core_housenumber import COL_SONHA, process
 from route_catalog import alley_name, build_route_catalog, resolve_manual_selection
 from test_mouth_number import WEST_GAP, scene
@@ -31,11 +31,12 @@ class NumericAlleyTests(unittest.TestCase):
         self.assertEqual((so["w0"], so[f"{ALLEY}-trai"], so[f"{ALLEY}-phai"]), ("2", "18/1", "18/2"))
 
     def test_names(self):
-        for value in (18, 18.0, "18", " 18 ", "18.0", "018", "Hẻm18", "hem 18", "HẺM  18"):
+        for value in (18, 18.0, "18", " 18 ", "18.0", "018", "Hẻm18", "hem 18", "HẺM  18",
+                      "Ngõ 18", "Kiệt 18", "Đường 1A Hẻm 18", "Hẻm 18, Đường 1A", "Đường 1A, hẻm 18"):
             self.assertEqual(alley_name(value), "Hẻm 18", value)
         for value in (None, float("nan"), "", 0, 0.0, "0"):
             self.assertEqual(alley_name(value), "", value)
-        for value in ("Hẻm Nam Long", "Hẻm A1.4", "Ngõ 18", "18A", "Hẻm 18/2"):
+        for value in ("Hẻm Nam Long", "Hẻm A1.4", "18A", "Hẻm 18/2", "Hẻm 18 5", "Đường 1A"):
             self.assertEqual(alley_name(value), value)
 
     def test_same_numbers_however_the_alley_is_written(self):
@@ -65,7 +66,7 @@ class NumericAlleyTests(unittest.TestCase):
             roads.to_file(paths[1])
             chay_danh_so(paths[0], None, paths[1], None, "", paths[2])
             out = gpd.read_file(paths[2]).set_index("ten")
-        self.assertEqual(out.loc[f"{ALLEY}-trai", COL_SONHA], "18/1")
+        self.assertEqual(out.loc[f"{ALLEY}-trai", TRUONG_SO_NHA], "18/1")
         self.assertEqual((int(out.loc["w0", "tenHem"]), int(out.loc[f"{ALLEY}-trai", "tenHem"])), (0, 18))
 
 
