@@ -1,5 +1,5 @@
 ============================================================
-HAPGIS v1.6.2
+HAPGIS v1.6.3
 CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 ============================================================
 
@@ -144,8 +144,10 @@ QUY TẮC HẺM
   "miệng riêng ra đường cha"     -> có thể hai hẻm khác nhau ghi trùng tên: đặt tên riêng ở cả hai lớp;
   "mẩu tim thừa"                 -> đoạn dưới 1 m nằm rời: xóa;
   "có vòng", "gần trùng nhau"    -> tim khép kín hoặc vẽ hai nét: bỏ bớt một cạnh/một nét;
-  "quá điểm cuối tim hẻm"        -> từ 2 thửa cùng bên nằm sau cuối tim: kéo dài tim qua hết thửa cuối;
   "chồng hoặc trùng lên nhau"    -> thửa vẽ dư: xóa bớt.
+- Nhà quanh cuối hẻm cụt (từ 2 thửa cùng bên): xếp theo khoảng cách tới điểm cuối tim, kèm lưu ý để xem lại;
+  không cần kéo tim vào thửa. Hẻm còn đi tiếp thì kéo dài tim để thứ tự chắc chắn đúng.
+- Tim đường có cao độ (PolylineZ của ArcGIS) dùng được, tool chỉ tính theo X, Y.
 - Chỉ hình học của tuyến đã chọn và đường cha cần dùng mới được kiểm tra; lỗi của tuyến không liên quan
   không chặn lượt chạy. Lỗi của hẻm đang chọn hoặc đường cha của nó vẫn chặn trước khi ghi file.
 - Dấu / là quy cách hiển thị theo yêu cầu dữ liệu. Quy định về chiều, trái lẻ/phải chẵn tham chiếu Điều 6–7,
@@ -280,11 +282,11 @@ GIỮ SỐ NHÀ CÓ SẴN (trường soNhaCu, tùy chọn)
 - Trường soNhaCu được giữ trong file kết quả để đối chiếu với soNha_ht.
 
 5. PHIÊN BẢN
-HAPGIS v1.6.2
+HAPGIS v1.6.3
 Tác giả: Phạm Gia Hào
 
 6. PHẠM VI KIỂM THỬ
-Phiên bản 1.6.2 đã được kiểm thử trên bộ dữ liệu hiện tại của dự án (Phong Điền, Châu Văn Liêm).
+Phiên bản 1.6.3 đã được kiểm thử trên bộ dữ liệu hiện tại của dự án (Phong Điền, Châu Văn Liêm).
 Một số hình học đặc biệt như vòng xuyến / vòng xoay chưa được kiểm thử đầy đủ.
 Nhánh đánh hẻm có kiểm thử tổng hợp cho nhiều hướng, hẻm rẽ góc/chữ U, mạng phân nhánh,
 hai đầu thông đường, polygon nhiều mảnh liền nhau, tọa độ lớn, lỗi hình học/miệng hẻm và xuất GPKG/Shapefile.

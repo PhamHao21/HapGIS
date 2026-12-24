@@ -27,7 +27,7 @@ from theme import (
 )
 
 APP_NAME = "HAPGIS"
-APP_VERSION = "1.6.2"
+APP_VERSION = "1.6.3"
 APP_FULL_NAME = f"{APP_NAME} v{APP_VERSION}"
 ctk.set_appearance_mode("Light")
 ctk.set_default_color_theme("blue")

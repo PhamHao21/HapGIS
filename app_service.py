@@ -396,10 +396,10 @@ def kiem_tra_tim_duong(houses, roads, house_keys, road_keys, common):
 
     cho = {}  # {khóa tuyến: vị trí chỗ đứt hoặc vòng} để ghi kèm ví dụ
 
-    def lap(keys):
+    def lap(keys, kem_vi_tri=True):
         keys = sorted(keys, key=lambda k: ten[k].casefold())
         return f"{len(keys):,} tuyến", "; ".join(
-            ten[k] + (f" ({cho[k]})" if cho.get(k) else "") for k in keys[:OVERLAP_EXAMPLE_LIMIT])
+            ten[k] + (f" ({cho[k]})" if kem_vi_tri and cho.get(k) else "") for k in keys[:OVERLAP_EXAMPLE_LIMIT])
 
     errors, warnings = [], []
     lan = [key for key, value in kieu.items() if value == KIEU_LAN]
@@ -451,10 +451,13 @@ def kiem_tra_tim_duong(houses, roads, house_keys, road_keys, common):
         if any(cum in cum_co_thua for cum in tim["nut_nhanh"]):
             nhanh.append(key)
         if len(cum_co_thua) > 1:
-            roi.append(key)
             _, ho, _, diem = max(cac_khe_ho(lines, [c for c in tim["cum"] if c in cum_co_thua]),
                                  key=lambda khe: khe[1])
-            cho.setdefault(key, f"hở {do_dai(ho)} tại {toa_do(diem)}")
+            if ho > TIM_DUNG_SAI_NOI_M:
+                roi.append(key)
+                cho.setdefault(key, f"hở {do_dai(ho)} tại {toa_do(diem)}")
+            elif key not in nhanh:
+                nhanh.append(key)  # đầu tim chạm giữa một đoạn khác: rẽ nhánh, không phải đứt
     for keys, message in (
         (rong, "polyline có độ dài 0"),
         (vong, "polyline khép kín thành vòng (vòng xoay) ở đoạn có thửa; chưa hỗ trợ"),
@@ -463,7 +466,7 @@ def kiem_tra_tim_duong(houses, roads, house_keys, road_keys, common):
             count, examples = lap(keys)
             errors.append(f"Đường: {count} {message}. Ví dụ: {examples}.")
     if nhanh:
-        count, examples = lap(nhanh)
+        count, examples = lap(nhanh, kem_vi_tri=False)
         warnings.append(
             f"Đường: {count} polyline phân nhánh ở đoạn có thửa (một điểm có từ 3 đoạn gặp nhau); mỗi nhánh "
             f"được đánh như một đoạn riêng, nên rà lại số nhà quanh điểm rẽ nhánh. Ví dụ: {examples}.")
@@ -667,7 +670,9 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None,
         report["errors"].extend(errors)
         for key, context in contexts.items():
             # Báo hết các thửa không xếp được thứ tự ngay ở bước kiểm tra, không đợi tới lúc đánh số.
-            report["errors"].extend(loi_vi_tri_thua(selected_h[house_keys == key], context))
+            loi, luu_y = loi_vi_tri_thua(selected_h[house_keys == key], context)
+            report["errors"].extend(loi)
+            report["warnings"].extend(luu_y)
         cung_so = {}
         for key, context in contexts.items():
             if context.prefix:

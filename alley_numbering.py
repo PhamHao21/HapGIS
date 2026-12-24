@@ -972,21 +972,21 @@ def _ten_thua(index, row):
     return f"{ten} ({toa_do(row.geometry.representative_point())})"
 
 
+def _chong_nhau(geoms):
+    return any(a.intersection(b).area > .5 * min(a.area, b.area)
+               for i, a in enumerate(geoms) for b in geoms[i + 1:])
+
+
 def _trung_vi_tri(group, context, side, items):
     """Vì sao các thửa cùng bên này rơi vào một vị trí trên tim hẻm, và sửa thế nào."""
     ben = "TRÁI" if side == GT_TRAI else "PHẢI"
     ten = "; ".join(_ten_thua(item[0], group.loc[item[0]]) for item in items[:SO_CHO_BAO_TOI_DA])
     if len(items) > SO_CHO_BAO_TOI_DA:
         ten += f"; và {len(items) - SO_CHO_BAO_TOI_DA} thửa khác"
-    geoms = [group.loc[item[0]].geometry for item in items]
-    chong = any(a.intersection(b).area > .5 * min(a.area, b.area)
-                for i, a in enumerate(geoms) for b in geoms[i + 1:])
+    chong = _chong_nhau([group.loc[item[0]].geometry for item in items])
     measure, line = items[0][2], context.line
     if chong:
         ly_do = "các thửa vẽ chồng hoặc trùng lên nhau → xóa thửa dư"
-    elif measure >= line.length - EPS:
-        ly_do = (f"đều nằm quá điểm cuối tim hẻm ({toa_do(Point(line.coords[-1]))}) "
-                 "→ kéo dài tim hẻm qua hết mặt tiền thửa cuối")
     elif measure <= EPS:
         ly_do = (f"đều nằm trước đầu tim phía miệng hẻm ({toa_do(Point(line.coords[0]))}) "
                  "→ kéo tim hẻm ra tới đường cha")
@@ -997,14 +997,14 @@ def _trung_vi_tri(group, context, side, items):
 
 
 def loi_vi_tri_thua(group, context):
-    """Các lỗi khiến number_alley không xếp được thứ tự thửa của hẻm (rỗng nếu đánh số được)."""
-    return _vi_tri_thua(group, context)[1]
+    """(lỗi khiến number_alley không xếp được thứ tự thửa của hẻm, lưu ý về thửa ở cuối hẻm)."""
+    return _vi_tri_thua(group, context)[1:]
 
 
 def number_alley(group, context):
     """Order frontage along the entrance-oriented line; use local side signs."""
     group = group.copy()
-    theo_ben, errors = _vi_tri_thua(group, context)
+    theo_ben, errors, _ = _vi_tri_thua(group, context)
     if errors:
         raise ValueError("\n".join(errors))
     for side, ordered in theo_ben.items():
@@ -1019,7 +1019,12 @@ def number_alley(group, context):
 
 
 def _vi_tri_thua(group, context):
-    """({side: [(index, side, measure, branch)] in order}, errors) of an alley's parcels."""
+    """
+    ({side: [(index, side, measure, branch)] in order}, errors, warnings) of an alley's parcels.
+
+    Several parcels around a dead end all project onto the last point of the line; they are
+    ordered by their distance from it, so a cul-de-sac needs no line drawn through its parcels.
+    """
     line, polygon = context.line, context.polygon
     network = (unary_union([edge.line for edge in context.network_edges] or [line])
                if polygon is None else None)
@@ -1060,7 +1065,8 @@ def _vi_tri_thua(group, context):
             continue
         side = GT_TRAI if cross > 0 else GT_PHAI
         numbered.append((index, side, measure, branch_order))
-    theo_ben = {}
+    theo_ben, cuoi_hem = {}, 0
+    cuoi = Point(line.coords[-1])
     for side in (GT_TRAI, GT_PHAI):
         ordered = theo_ben[side] = sorted(
             (item for item in numbered if item[1] == side),
@@ -1074,8 +1080,21 @@ def _vi_tri_thua(group, context):
                 nhom[-1].append(item)
             else:
                 nhom.append([item])
-        errors.extend(_trung_vi_tri(group, context, side, items) for items in nhom if len(items) > 1)
-    return theo_ben, errors
+        for items in nhom:
+            if len(items) < 2:
+                continue
+            geoms = {item[0]: group.loc[item[0]].geometry for item in items}
+            if items[0][2] < line.length - EPS or _chong_nhau(list(geoms.values())):
+                errors.append(_trung_vi_tri(group, context, side, items))
+                continue
+            # Làm tròn cm: các thửa cùng chạm cuối tim thì so tiếp theo tâm thửa.
+            items.sort(key=lambda item: (round(geoms[item[0]].distance(cuoi), 2),
+                                         geoms[item[0]].centroid.distance(cuoi), str(item[0])))
+            cuoi_hem += len(items)
+        theo_ben[side] = [item for items in nhom for item in items]
+    warnings = [f"{context.name}: {cuoi_hem} thửa quanh điểm cuối tim hẻm ({toa_do(cuoi)}) được xếp theo khoảng "
+                "cách tới điểm cuối; nên xem lại thứ tự, hẻm còn đi tiếp thì kéo dài tim"] if cuoi_hem else []
+    return theo_ben, errors, warnings
 
 
 COL_DO_DAI_HEM = "_doDaiHem"  # distance (m) from the alley mouth to the house frontage

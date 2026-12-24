@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-HAPGIS Core 1.6.2
+HAPGIS Core 1.6.3
 ---------------
 Thuật toán đánh số nhà tự động trên dữ liệu GIS.
 
@@ -19,7 +19,7 @@ Lưu ý:
 """
 
 CORE_NAME = "HAPGIS"
-CORE_VERSION = "1.6.2"
+CORE_VERSION = "1.6.3"
 
 import heapq
 import math
@@ -4206,7 +4206,8 @@ def phan_tich_tim_duong(geometries, dung_sai=TIM_DUNG_SAI_NOI_M, rau_toi_da=TIM_
     """
     parts = [
         part
-        for g in geometries
+        # Polyline ZM (ArcGIS) co cao do: chi tinh tren mat phang XY.
+        for g in shapely.force_2d(np.array(list(geometries), dtype=object))
         if g is not None and not g.is_empty and g.geom_type in LOAI_TIM
         for part in shapely.get_parts(g)
         if part.length > 0

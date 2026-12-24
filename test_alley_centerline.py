@@ -128,7 +128,7 @@ class AlleyCenterlineTests(unittest.TestCase):
     def test_parcels_at_the_same_place_are_named_with_the_cause(self):
         name = "Hẻm 8 đường A"
         cases = (
-            ([box(2, 50, 6, 54), box(2, 62, 6, 66), box(2, 68, 6, 72)], "kéo dài tim hẻm", ("65", "66")),
+            ([box(2, 50, 6, 54), box(2, 62, 6, 66), box(2, 62, 6, 66)], "chồng hoặc trùng", ("65", "66")),
             ([box(2, 8, 6, 12), box(2, 20, 6, 24), box(2, 20, 6, 24)], "chồng hoặc trùng", ("65", "66")),
             ([box(2, 8, 6, 12), box(2, 20, 6, 24), box(8, 20, 12, 24)], "cùng chiếu vào điểm", ("65", "66")),
         )
@@ -147,6 +147,33 @@ class AlleyCenterlineTests(unittest.TestCase):
                 self.assertNotIn("thửa 64", errors[0])
                 with self.assertRaisesRegex(ValueError, "cùng vị trí dọc hẻm"):
                     process(houses, roads, verbose=False)
+
+    def test_parcels_around_a_dead_end_are_ordered_from_the_end(self):
+        name = "Hẻm 8 đường A"
+        # Rows given farthest first: beyond the end of the line, and across a dead end.
+        for geometries in ([box(2, 68, 6, 72), box(2, 62, 6, 66), box(2, 50, 6, 54)],
+                           [box(12, 60, 20, 80), box(0, 60, 12, 80), box(2, 50, 6, 54)]):
+            roads = gpd.GeoDataFrame({"tenDuong": [name, "Đường A"]},
+                                     geometry=[STRAIGHT, MAIN_TIM], crs="EPSG:3857")
+            houses = gpd.GeoDataFrame({"tenDuong": [name] * 3}, geometry=geometries, crs=roads.crs)
+            report = kiem_tra_du_lieu(houses, roads)
+            self.assertEqual(report["errors"], [])
+            self.assertTrue(any("2 thửa quanh điểm cuối" in w for w in report["warnings"]), report["warnings"])
+            self.assertEqual(process(houses, roads, verbose=False)[COL_SONHA].tolist(), ["8/6", "8/4", "8/2"])
+
+    def test_centerlines_with_z_give_the_same_numbers(self):
+        """ArcGIS PolylineZ: heights differ at the joints and a branch stops 5 cm short."""
+        name = "Hẻm 8 đường A"
+        flat = MultiLineString([[(0, 0), (0, 40)], [(0, 40), (0, 60)], [(0.05, 30), (30, 30)]])
+        tall = MultiLineString([[(0, 0, 0), (0, 40, 2)], [(0, 40, 5), (0, 60, 5)], [(0.05, 30, 9), (30, 30, 9)]])
+        ket_qua = []
+        for alley, main in ((flat, MAIN_TIM), (tall, LineString([(-20, -4, 1), (20, -4, 3)]))):
+            roads = gpd.GeoDataFrame({"tenDuong": [name, "Đường A"]}, geometry=[alley, main], crs="EPSG:3857")
+            houses = gpd.GeoDataFrame({"tenDuong": [name] * 4}, geometry=[
+                box(-6, 8, -2, 12), box(2, 8, 6, 12), box(12, 32, 16, 36), box(12, 24, 16, 28)], crs=roads.crs)
+            self.assertEqual(errors_of(houses, roads), [])
+            ket_qua.append(process(houses, roads, verbose=False)[COL_SONHA].tolist())
+        self.assertEqual(ket_qua[0], ket_qua[1])
 
     def test_centerline_crossing_alley_parcel_is_error(self):
         houses, roads = alley_fixture()
