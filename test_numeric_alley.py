@@ -9,8 +9,8 @@ import geopandas as gpd
 from app_service import TRUONG_SO_NHA, chay_danh_so, kiem_tra_du_lieu
 from core_housenumber import COL_SONHA, process
 from route_catalog import alley_name, build_route_catalog, resolve_manual_selection
-from test_mouth_number import WEST_GAP, scene
-from test_point_parcels import LANE
+from test_mouth_number import EAST_GAP, WEST_GAP, scene
+from test_point_parcels import LANE, STREET
 
 ALLEY = "Hẻm Y"
 
@@ -38,6 +38,34 @@ class NumericAlleyTests(unittest.TestCase):
             self.assertEqual(alley_name(value), "", value)
         for value in ("Hẻm Nam Long", "Hẻm A1.4", "18A", "Hẻm 18/2", "Hẻm 18 5", "Đường 1A"):
             self.assertEqual(alley_name(value), value)
+
+    def test_words_beside_the_number_tell_alleys_apart(self):
+        for value in ("hẻm 6 ấp Bắc", "Hẻm 6 - ấp Bắc", "Hẻm 6 (ấp Bắc)", "ấp Bắc hẻm 6", "Ngõ 6, ấp Bắc",
+                      "Huyện 07 hẻm 6 ấp Bắc", "Hẻm 6 ấp Bắc Huyện 07", "Hẻm 6 ấp Bắc, đường 1A"):
+            self.assertEqual(alley_name(value, "Huyện 07"), "Hẻm 6 ấp Bắc", value)
+        self.assertEqual(alley_name("Hẻm 6 ấp Nam", "Huyện 07"), "Hẻm 6 ấp Nam")
+        for value in ("Huyện 07 Hẻm 6", "Hẻm 6 Huyện 07", "Hẻm 6 trên đường Huyện 07"):
+            self.assertEqual(alley_name(value, "Huyện 07"), "Hẻm 6", value)
+        self.assertEqual(alley_name("Hẻm 6 ấp A", "Đường A"), "Hẻm 6 ấp A")
+        self.assertEqual(alley_name(alley_name("ấp Bắc hẻm 6")), "Hẻm 6 ấp Bắc")
+
+    def test_two_alleys_with_the_same_number_on_one_road(self):
+        for road in (LANE, STREET):
+            for bac, nam in (("hẻm 6 ấp bắc", "hẻm 6 ấp nam"), ("ấp bắc hẻm 6", "ấp nam hẻm 6")):
+                houses, roads = scene({bac: (1, EAST_GAP), nam: (-1, WEST_GAP)}, road)
+                for tick in (False, True):
+                    report = kiem_tra_du_lieu(houses, roads, tu_so_hem=tick)
+                    self.assertEqual(report["errors"], [])
+                    self.assertTrue(any("cùng số 6" in w for w in report["warnings"]), report["warnings"])
+                    out = process(houses, roads, verbose=False, tu_so_hem=tick)
+                    so = dict(zip(out["ten"], out[COL_SONHA]))
+                    self.assertEqual([so[f"{ten}-{ben}"] for ten in (bac, nam) for ben in ("trai", "phai")],
+                                     ["6/1", "6/2", "6/1", "6/2"])
+
+    def test_alley_named_differently_in_the_two_layers_is_explained(self):
+        houses, roads = tables("Hẻm 6", "Hẻm 6 ấp Bắc")
+        warnings = kiem_tra_du_lieu(houses, roads)["warnings"]
+        self.assertTrue(any("thửa ghi 'hẻm 6', đường ghi 'hẻm 6 ấp bắc'" in w for w in warnings), warnings)
 
     def test_same_numbers_however_the_alley_is_written(self):
         for house_value, road_value in (("18", "18"), ("18", "Hẻm 18"), ("HẺM 18", "Hẻm18"), ("hem 18", 18)):

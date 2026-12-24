@@ -90,6 +90,64 @@ class AlleyCenterlineTests(unittest.TestCase):
                 errors = errors_of(houses, as_centerlines(roads, tim))
                 self.assertTrue(any(text in e for e in errors), errors)
 
+    def test_t_branch_with_gap_under_tolerance_is_joined(self):
+        """A branch drawn 5 cm short of the middle of the alley body is the same alley."""
+        name = "Hẻm 8 đường A"
+        ket_qua = []
+        for x in (0, 0.05):
+            alley = MultiLineString([[(0, 0), (0, 60)], [(x, 30), (30, 30)]])
+            roads = gpd.GeoDataFrame({"tenDuong": [name, "Đường A"]},
+                                     geometry=[alley, MAIN_TIM], crs="EPSG:3857")
+            houses = gpd.GeoDataFrame({"tenDuong": [name] * 4}, geometry=[
+                box(-6, 8, -2, 12), box(2, 8, 6, 12), box(12, 32, 16, 36), box(12, 24, 16, 28)], crs=roads.crs)
+            report = kiem_tra_du_lieu(houses, roads)
+            self.assertEqual(report["errors"], [])
+            self.assertEqual(any("tự nối 1 đầu nhánh" in w for w in report["warnings"]), x > 0)
+            ket_qua.append(process(houses, roads, verbose=False)[COL_SONHA].tolist())
+        self.assertEqual(ket_qua[0], ket_qua[1])
+
+    def test_broken_centerline_messages_name_place_and_cause(self):
+        main = [(0, 0), (0, 60)]
+        cases = (
+            ([main, [(0.3, 30), (30, 30)]], ("hở 30 cm tại X=0.3, Y=30.0", "vẽ chưa dính")),
+            ([[(0, 0), (0, 25)], [(0, 35), (0, 60)]], ("hở 10.0 m tại X=0.0, Y=35.0", "thiếu đoạn tim")),
+            ([main, [(15, 0), (15, 40)]], ("miệng riêng ra đường cha", "trùng tên")),
+            ([main, [(5, 30), (5.4, 30)]], ("mẩu tim thừa",)),
+            ([main, [(0, 60), (30, 60), (30, 20), (0, 20)]], ("có vòng", "khép kín")),
+            ([main, [(0, 10), (0.3, 12), (0.3, 48), (0, 50)]], ("có vòng", "gần trùng nhau")),
+            ([[(0, 30), (0, 60)]], ("không tìm thấy miệng hẻm", "tại X=0.0, Y=30.0")),
+            ([[(-10, 0), (-10, 30), (10, 30), (10, 0)]], ("nhiều đầu tim", "X=-10.0", "X=10.0")),
+        )
+        for parts, texts in cases:
+            with self.subTest(texts=texts):
+                houses, roads = alley_fixture()
+                errors = errors_of(houses, as_centerlines(roads, MultiLineString(parts)))
+                for text in texts:
+                    self.assertTrue(any(text in e for e in errors), (text, errors))
+
+    def test_parcels_at_the_same_place_are_named_with_the_cause(self):
+        name = "Hẻm 8 đường A"
+        cases = (
+            ([box(2, 50, 6, 54), box(2, 62, 6, 66), box(2, 68, 6, 72)], "kéo dài tim hẻm", ("65", "66")),
+            ([box(2, 8, 6, 12), box(2, 20, 6, 24), box(2, 20, 6, 24)], "chồng hoặc trùng", ("65", "66")),
+            ([box(2, 8, 6, 12), box(2, 20, 6, 24), box(8, 20, 12, 24)], "cùng chiếu vào điểm", ("65", "66")),
+        )
+        for geometries, text, thua in cases:
+            with self.subTest(text=text):
+                roads = gpd.GeoDataFrame({"tenDuong": [name, "Đường A"]},
+                                         geometry=[STRAIGHT, MAIN_TIM], crs="EPSG:3857")
+                houses = gpd.GeoDataFrame({"tenDuong": [name] * 3, "soThua": ["64", "65", "66"], "soTo": [7.0] * 3},
+                                          geometry=geometries, crs=roads.crs)
+                errors = errors_of(houses, roads)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(text, errors[0])
+                self.assertIn("2 thửa bên PHẢI cùng vị trí", errors[0])
+                for so in thua:
+                    self.assertIn(f"thửa {so} tờ 7 (X=", errors[0])
+                self.assertNotIn("thửa 64", errors[0])
+                with self.assertRaisesRegex(ValueError, "cùng vị trí dọc hẻm"):
+                    process(houses, roads, verbose=False)
+
     def test_centerline_crossing_alley_parcel_is_error(self):
         houses, roads = alley_fixture()
         errors = errors_of(houses, as_centerlines(roads, LineString([(4, 0), (4, 60)])))

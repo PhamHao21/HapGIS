@@ -14,7 +14,7 @@ from shapely import voronoi_polygons
 from shapely.affinity import translate
 from shapely.errors import GEOSException
 from shapely.geometry import LineString, MultiPoint, Point
-from shapely.ops import unary_union, nearest_points, substring
+from shapely.ops import unary_union, nearest_points, polygonize, substring
 
 from core_housenumber import (
     FIELD_ROUTE, COL_BEN, COL_STT, COL_SONHA, COL_HUONG,
@@ -554,18 +554,139 @@ LINE_TYPES = ("LineString", "MultiLineString")
 MIENG_HEM_TIM_TOI_DA_M = 20.0
 
 
-def _tim_graph(geometry):
-    """Tree graph {node: {neighbours}} from an alley centerline (no spur trimming)."""
+# Hở dưới mức này là vẽ chưa dính; lớn hơn là thiếu hẳn một đoạn tim (chỉ dùng để gợi ý cách sửa).
+KHE_HO_VE_CHUA_DINH_M = 1.0
+SO_CHO_BAO_TOI_DA = 3
+
+
+def toa_do(point):
+    """Tọa độ để dán vào Go To XY của ArcGIS/QGIS."""
+    return f"X={point.x:.1f}, Y={point.y:.1f}"
+
+
+def do_dai(metres):
+    return f"{metres * 100:.0f} cm" if metres < 1 else f"{metres:.1f} m" if metres < 100 else f"{metres:.0f} m"
+
+
+def cac_khe_ho(lines, cum, goc=None):
+    """
+    Các chỗ đứt giữa những cụm tim rời nhau: [(cụm, khoảng hở, điểm phía đã nối, điểm phía cụm rời)].
+    Bắt đầu từ cụm gần `goc` (đường cha) nhất, lần lượt lấy cụm rời gần phần đã nối nhất.
+    """
+    cum_geoms = [unary_union([line for line, c in zip(lines, cum) if c == ma]) for ma in sorted(set(cum))]
+    cum_geoms.sort(key=lambda geom: (geom.distance(goc) if goc is not None else 0, -geom.length))
+    da_noi, con_lai, khe = cum_geoms[0], cum_geoms[1:], []
+    while con_lai:
+        geom = min(con_lai, key=da_noi.distance)
+        con_lai.remove(geom)
+        a, b = nearest_points(da_noi, geom)
+        khe.append((geom, a.distance(b), a, b))
+        da_noi = unary_union([da_noi, geom])
+    return khe
+
+
+def _mo_ta_doan_roi(lines, cum, parents):
+    """Từng chỗ tim hẻm bị đứt: ở đâu, hở bao nhiêu, vì sao và sửa thế nào."""
+    cha = unary_union([geom for _, geom in parents.values() if geom is not None]) if parents else None
+    if cha is not None and cha.is_empty:
+        cha = None
+    khe = cac_khe_ho(lines, cum, cha)
+    mo_ta = []
+    for geom, ho, a, b in khe[:SO_CHO_BAO_TOI_DA]:
+        cho = f"khúc dài {do_dai(geom.length)} hở {do_dai(ho)} tại {toa_do(b)}"
+        toi_cha = geom.distance(cha) if cha is not None else math.inf
+        if geom.length < KHE_HO_VE_CHUA_DINH_M:
+            mo_ta.append(f"{cho} → mẩu tim thừa, xóa đi")
+        elif ho < KHE_HO_VE_CHUA_DINH_M:
+            mo_ta.append(f"{cho} → vẽ chưa dính, bật snap rồi nối lại")
+        elif toi_cha <= MIENG_HEM_TIM_TOI_DA_M and toi_cha <= ho:
+            mo_ta.append(f"{cho} → khúc này có miệng riêng ra đường cha, có thể là hai hẻm khác nhau "
+                         "ghi trùng tên; đặt mỗi hẻm một tên ở cả lớp đường và lớp thửa")
+        else:
+            mo_ta.append(f"{cho} (đầu kia {toa_do(a)}) → thiếu đoạn tim ở giữa thì vẽ nối vào; "
+                         "nếu là hẻm khác ghi trùng tên thì đổi tên")
+    if len(khe) > SO_CHO_BAO_TOI_DA:
+        mo_ta.append(f"và {len(khe) - SO_CHO_BAO_TOI_DA} chỗ đứt khác")
+    return f"tim hẻm có đoạn rời, bị tách thành {len(khe) + 1} khúc: " + "; ".join(mo_ta)
+
+
+def mo_ta_vong(lines):
+    """Vị trí các vòng khép kín của tim; chuỗi rỗng nếu không dựng được vòng."""
+    vong = sorted(polygonize(unary_union(list(lines))), key=lambda ring: ring.area)
+    mo_ta = []
+    for ring in vong[:SO_CHO_BAO_TOI_DA]:
+        cho = toa_do(ring.representative_point())
+        be_rong = 2 * ring.area / ring.length
+        if be_rong < KHE_HO_VE_CHUA_DINH_M:
+            mo_ta.append(f"tại {cho} có hai nét vẽ gần trùng nhau dài khoảng {do_dai(ring.length / 2)} "
+                         "→ xóa bớt một nét")
+        else:
+            mo_ta.append(f"vòng chu vi {do_dai(ring.length)} quanh {cho} → bỏ một cạnh cho hết khép kín")
+    if len(vong) > SO_CHO_BAO_TOI_DA:
+        mo_ta.append(f"và {len(vong) - SO_CHO_BAO_TOI_DA} vòng khác")
+    return "; ".join(mo_ta)
+
+
+def _loi_vong(lines):
+    chi_tiet = mo_ta_vong(lines)
+    return ValueError("tim hẻm có vòng; chưa xác định được chiều từ miệng hẻm"
+                      + (f": {chi_tiet}" if chi_tiet else ""))
+
+
+def _noi_nhanh_vao_than(tim):
+    """
+    Nối đầu tim hở không quá GEOMETRY_TOLERANCE_M so với GIỮA một đoạn thuộc cụm khác (nhánh chữ T).
+    phan_tich_tim_duong chỉ nối đầu mút với đầu mút. Trả về (tim, số chỗ đã nối); không sửa nguồn.
+    """
+    from core_housenumber import phan_tich_tim_duong
+
+    so_noi = 0
+    while len(set(tim["cum"])) > 1:
+        lines, cum = tim["lines"], tim["cum"]
+        ung_vien = [
+            (Point(line.coords[dau]).distance(than), i, dau, j)
+            for i, line in enumerate(lines) if not line.is_closed for dau in (0, -1)
+            for j, than in enumerate(lines) if cum[i] != cum[j]
+        ]
+        if not ung_vien:
+            break
+        ho, i, dau, j = min(ung_vien)
+        if ho > GEOMETRY_TOLERANCE_M + EPS:
+            break
+        than = lines[j]
+        do = than.project(Point(lines[i].coords[dau]))
+        diem = than.interpolate(do).coords[0][:2]
+        nhanh = [c[:2] for c in lines[i].coords]
+        nhanh[dau] = diem
+        # Chèn đúng đỉnh nối vào thân để hai nét có chung một nút.
+        manh = [substring(than, 0, do), substring(than, do, than.length)]
+        moi = [LineString(nhanh)]
+        for part, vi_tri in zip(manh, (-1, 0)):
+            if part.geom_type == "LineString" and part.length > 0:
+                coords = [c[:2] for c in part.coords]
+                coords[vi_tri] = diem
+                moi.append(LineString(coords))
+        ket_qua = phan_tich_tim_duong(
+            [line for k, line in enumerate(lines) if k not in (i, j)] + moi, rau_toi_da=0)
+        if len(set(ket_qua["cum"])) >= len(set(cum)):
+            break
+        tim, so_noi = ket_qua, so_noi + 1
+    return tim, so_noi
+
+
+def _tim_graph(geometry, parents=None):
+    """(tree graph {node: {neighbours}}, joined T-branch count) from an alley centerline (no spur trimming)."""
     from core_housenumber import phan_tich_tim_duong
 
     tim = phan_tich_tim_duong([geometry], rau_toi_da=0)
-    lines = tim["lines"]
-    if not lines:
+    if not tim["lines"]:
         raise ValueError("tim hẻm rỗng hoặc có độ dài 0")
+    tim, so_noi = _noi_nhanh_vao_than(tim)
+    lines = tim["lines"]
     if len(set(tim["cum"])) > 1:
-        raise ValueError("tim hẻm có đoạn rời (khe hở lớn hơn 10 cm); cần nối lại tim")
+        raise ValueError(_mo_ta_doan_roi(lines, tim["cum"], parents))
     if tim["vong"]:
-        raise ValueError("tim hẻm có vòng; chưa xác định được chiều từ miệng hẻm")
+        raise _loi_vong(lines)
     graph = {}
     for line in lines:
         coords = [tuple(c[:2]) for c in line.coords]
@@ -575,8 +696,8 @@ def _tim_graph(geometry):
                 graph.setdefault(b, set()).add(a)
     edge_count = sum(len(links) for links in graph.values()) // 2
     if edge_count != len(graph) - 1:
-        raise ValueError("tim hẻm có vòng; chưa xác định được chiều từ miệng hẻm")
-    return graph
+        raise _loi_vong(lines)
+    return graph, so_noi
 
 
 def resolve_alley_tim(name, parsed, geometry, parents):
@@ -586,7 +707,7 @@ def resolve_alley_tim(name, parsed, geometry, parents):
     The nearest end must lie within MIENG_HEM_TIM_TOI_DA_M of the parent and be
     clearly nearer than every other end; otherwise the entrance is ambiguous.
     """
-    graph = _tim_graph(geometry)
+    graph, so_noi = _tim_graph(geometry, parents)
     ends = [node for node, links in graph.items() if len(links) == 1]
     if not parents:
         raise ValueError(f"không tìm thấy đường chính trong phạm vi {MIENG_HEM_TIM_TOI_DA_M:.0f} m "
@@ -604,15 +725,20 @@ def resolve_alley_tim(name, parsed, geometry, parents):
     distance, root, parent_name, parent_geometry = matches[0]
     if distance > MIENG_HEM_TIM_TOI_DA_M:
         raise ValueError(f"không tìm thấy miệng hẻm: đầu tim hẻm gần nhất cách '{parent_name}' "
-                         f"{distance:.1f} m (tối đa {MIENG_HEM_TIM_TOI_DA_M:.0f} m)")
+                         f"{distance:.1f} m (tối đa {MIENG_HEM_TIM_TOI_DA_M:.0f} m), tại {toa_do(Point(root))} "
+                         "→ kéo tim hẻm ra tới đường cha, hoặc xem lại tenDuong của hẻm")
     others = [m for m in matches[1:] if m[1] != root and m[0] <= MIENG_HEM_TIM_TOI_DA_M]
     if others and others[0][0] <= 2 * distance + 2.0:
         raise ValueError(f"có nhiều đầu tim hẻm gần đường cha ('{parent_name}' và '{others[0][2]}'); "
-                         "chưa xác định được miệng hẻm")
+                         f"chưa xác định được miệng hẻm: một đầu cách {do_dai(distance)} tại {toa_do(Point(root))}, "
+                         f"một đầu cách {do_dai(others[0][0])} tại {toa_do(Point(others[0][1]))} "
+                         "→ cắt ngắn tim ở đầu không phải miệng hẻm")
     mouth = nearest_points(parent_geometry, Point(root))[0]
     line, network_edges = _orient_network(graph, root, mouth)
     branch_count = max(0, len(ends) - 1) if len(ends) > 2 else 0
     warnings = []
+    if so_noi:
+        warnings.append(f"Đã tự nối {so_noi} đầu nhánh hở không quá 10 cm vào thân hẻm")
     if branch_count:
         warnings.append(
             f"Mạng hẻm phân nhánh · Đánh số theo khoảng cách từ miệng trên {branch_count} nhánh")
@@ -833,13 +959,71 @@ def _network_position(point, edges):
     return measure, edge_index, projected, dx, dy
 
 
+def _ten_thua(index, row):
+    """Cách gọi một thửa trong báo lỗi: số thửa/tờ nếu có, không thì số dòng."""
+    def gia_tri(field):
+        value = row.get(field)
+        if value is None or pd.isna(value):
+            return ""
+        return str(int(value) if isinstance(value, float) and value.is_integer() else value).strip()
+
+    thua, to = gia_tri("soThua"), gia_tri("soTo")
+    ten = f"thửa {thua}" + (f" tờ {to}" if to else "") if thua else f"dòng #{index}"
+    return f"{ten} ({toa_do(row.geometry.representative_point())})"
+
+
+def _trung_vi_tri(group, context, side, items):
+    """Vì sao các thửa cùng bên này rơi vào một vị trí trên tim hẻm, và sửa thế nào."""
+    ben = "TRÁI" if side == GT_TRAI else "PHẢI"
+    ten = "; ".join(_ten_thua(item[0], group.loc[item[0]]) for item in items[:SO_CHO_BAO_TOI_DA])
+    if len(items) > SO_CHO_BAO_TOI_DA:
+        ten += f"; và {len(items) - SO_CHO_BAO_TOI_DA} thửa khác"
+    geoms = [group.loc[item[0]].geometry for item in items]
+    chong = any(a.intersection(b).area > .5 * min(a.area, b.area)
+                for i, a in enumerate(geoms) for b in geoms[i + 1:])
+    measure, line = items[0][2], context.line
+    if chong:
+        ly_do = "các thửa vẽ chồng hoặc trùng lên nhau → xóa thửa dư"
+    elif measure >= line.length - EPS:
+        ly_do = (f"đều nằm quá điểm cuối tim hẻm ({toa_do(Point(line.coords[-1]))}) "
+                 "→ kéo dài tim hẻm qua hết mặt tiền thửa cuối")
+    elif measure <= EPS:
+        ly_do = (f"đều nằm trước đầu tim phía miệng hẻm ({toa_do(Point(line.coords[0]))}) "
+                 "→ kéo tim hẻm ra tới đường cha")
+    else:
+        ly_do = (f"cùng chiếu vào điểm {toa_do(line.interpolate(measure))} trên tim hẻm "
+                 "→ kiểm tra mặt tiền, thửa phía sau thì sửa lại tenHem")
+    return f"{context.name}: {len(items)} thửa bên {ben} cùng vị trí dọc hẻm, {ly_do}. Gồm: {ten}"
+
+
+def loi_vi_tri_thua(group, context):
+    """Các lỗi khiến number_alley không xếp được thứ tự thửa của hẻm (rỗng nếu đánh số được)."""
+    return _vi_tri_thua(group, context)[1]
+
+
 def number_alley(group, context):
     """Order frontage along the entrance-oriented line; use local side signs."""
     group = group.copy()
+    theo_ben, errors = _vi_tri_thua(group, context)
+    if errors:
+        raise ValueError("\n".join(errors))
+    for side, ordered in theo_ben.items():
+        for rank, (index, _, measure, branch) in enumerate(ordered, 1):
+            group.at[index, COL_DO_DAI_HEM] = measure
+            group.at[index, COL_CANH_HEM] = branch
+            group.at[index, COL_BEN] = side
+            group.at[index, COL_STT] = STEP * rank
+            group.at[index, COL_SONHA] = 2 * rank - 1 if side == GT_TRAI else 2 * rank
+            group.at[index, COL_HUONG] = "MIENG-HEM"
+    return group
+
+
+def _vi_tri_thua(group, context):
+    """({side: [(index, side, measure, branch)] in order}, errors) of an alley's parcels."""
     line, polygon = context.line, context.polygon
     network = (unary_union([edge.line for edge in context.network_edges] or [line])
                if polygon is None else None)
-    numbered = []
+    numbered, errors = [], []
     for index, row in group.iterrows():
         geometry = row.geometry
         if geometry is None or geometry.is_empty or not geometry.is_valid:
@@ -871,25 +1055,27 @@ def number_alley(group, context):
         interior = geometry.representative_point()
         cross = dx * (interior.y - on_line.y) - dy * (interior.x - on_line.x)
         if abs(cross) <= EPS:
-            raise ValueError(f"{context.name}: thửa ở đầu/cuối hẻm chưa xác định được bên trái/phải")
+            errors.append(f"{context.name}: thửa ở đầu/cuối hẻm chưa xác định được bên trái/phải, tâm thửa nằm "
+                          f"thẳng hàng với tim hẻm → chỉnh tim lệch sang một bên thửa. Gồm: {_ten_thua(index, row)}")
+            continue
         side = GT_TRAI if cross > 0 else GT_PHAI
         numbered.append((index, side, measure, branch_order))
+    theo_ben = {}
     for side in (GT_TRAI, GT_PHAI):
-        ordered = sorted(
+        ordered = theo_ben[side] = sorted(
             (item for item in numbered if item[1] == side),
             key=lambda item: (item[2], item[3], str(item[0])),
         )
-        for previous, current in zip(ordered, ordered[1:]):
-            if not context.branch_count and abs(previous[2] - current[2]) <= EPS:
-                raise ValueError(f"{context.name}: hai thửa cùng vị trí dọc hẻm; cần kiểm tra mặt tiền")
-        for rank, (index, _, measure, branch) in enumerate(ordered, 1):
-            group.at[index, COL_DO_DAI_HEM] = measure
-            group.at[index, COL_CANH_HEM] = branch
-            group.at[index, COL_BEN] = side
-            group.at[index, COL_STT] = STEP * rank
-            group.at[index, COL_SONHA] = 2 * rank - 1 if side == GT_TRAI else 2 * rank
-            group.at[index, COL_HUONG] = "MIENG-HEM"
-    return group
+        if context.branch_count:
+            continue
+        nhom = []
+        for item in ordered:
+            if nhom and abs(nhom[-1][-1][2] - item[2]) <= EPS:
+                nhom[-1].append(item)
+            else:
+                nhom.append([item])
+        errors.extend(_trung_vi_tri(group, context, side, items) for items in nhom if len(items) > 1)
+    return theo_ben, errors
 
 
 COL_DO_DAI_HEM = "_doDaiHem"  # distance (m) from the alley mouth to the house frontage

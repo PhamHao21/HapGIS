@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-HAPGIS Core 1.5
+HAPGIS Core 1.6.2
 ---------------
 Thuật toán đánh số nhà tự động trên dữ liệu GIS.
 
@@ -19,7 +19,7 @@ Lưu ý:
 """
 
 CORE_NAME = "HAPGIS"
-CORE_VERSION = "1.5"
+CORE_VERSION = "1.6.2"
 
 import heapq
 import math

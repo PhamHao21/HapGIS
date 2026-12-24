@@ -85,7 +85,7 @@ class SearchableCombo(ctk.CTkComboBox):
             previous.close_popup()
         root._active_dropdown = self
         dark = ctk.get_appearance_mode() == "Dark"
-        bg, ink, muted, border = ("#2C2534", "#FFF1F8", "#C1ADC9", "#514056") if dark else ("#FFFFFF", "#34263F", "#7B6B85", "#F0DCE8")
+        bg, ink, muted, border = ("#212328", "#E8EAED", "#9AA0A8", "#33363C") if dark else ("#FFFFFF", "#1F2328", "#667085", "#E2E5EA")
         popup = self.popup = tk.Toplevel(root)
         popup.withdraw()
         popup.overrideredirect(True)
@@ -98,13 +98,13 @@ class SearchableCombo(ctk.CTkComboBox):
         self.search_var = tk.StringVar(popup)
         search = tk.Entry(panel, textvariable=self.search_var, relief="flat", bg=bg, fg=ink,
                           insertbackground=ink, highlightthickness=1, highlightbackground=border,
-                          highlightcolor="#DB2777", font=("Segoe UI", 11))
+                          highlightcolor="#2563EB", font=("Segoe UI", 11))
         search.pack(fill="x", padx=12, pady=(0, 7), ipady=4)
         list_frame = tk.Frame(panel, bg=bg)
         list_frame.pack(fill="both", expand=True, padx=7)
         self.listbox = tk.Listbox(list_frame, height=7, activestyle="none", borderwidth=0,
-                                  highlightthickness=0, bg=bg, fg=ink, selectbackground="#FCE7F3",
-                                  selectforeground="#9D174D", exportselection=False,
+                                  highlightthickness=0, bg=bg, fg=ink, selectbackground="#E8EFFE",
+                                  selectforeground="#1D4ED8", exportselection=False,
                                   font=("Segoe UI", 11), selectmode="browse")
         scroll = ttk.Scrollbar(list_frame, orient="vertical", command=self.listbox.yview)
         scroll.pack(side="right", fill="y")
@@ -218,9 +218,9 @@ class RouteMultiSelect(ctk.CTkFrame):
     def __init__(self, master, variable=None, command=None, **kwargs):
         height = kwargs.pop("height", 36)
         state = kwargs.pop("state", "normal")
-        fg_color = kwargs.pop("fg_color", ("#FFF0F7", "#211B28"))
-        border_color = kwargs.pop("border_color", ("#F0DCE8", "#514056"))
-        text_color = kwargs.pop("text_color", ("#34263F", "#FFF1F8"))
+        fg_color = kwargs.pop("fg_color", ("#F9FAFB", "#1A1C20"))
+        border_color = kwargs.pop("border_color", ("#E2E5EA", "#33363C"))
+        text_color = kwargs.pop("text_color", ("#1F2328", "#E8EAED"))
         font = kwargs.pop("font", None)
         super().__init__(master, height=height, fg_color=fg_color, corner_radius=8,
                          border_width=1, border_color=border_color, **kwargs)
@@ -240,8 +240,8 @@ class RouteMultiSelect(ctk.CTkFrame):
                                   text_color=text_color, font=font)
         self.entry.grid(row=0, column=0, sticky="ew", padx=(5, 0), pady=1)
         self.button = ctk.CTkButton(self, text="Chọn…", width=76, height=height - 4,
-                                    fg_color="transparent", hover_color=("#FCE7F3", "#48283E"),
-                                    text_color=("#B91C63", "#FFADD6"), command=self.open_popup)
+                                    fg_color="transparent", hover_color=("#E8EFFE", "#1E2A45"),
+                                    text_color=("#1D4ED8", "#8AB4FF"), command=self.open_popup)
         self.button.grid(row=0, column=1, padx=(0, 2), pady=2)
         self._trace = self.variable.trace_add("write", self._manual_changed)
         self.configure(state=state)
@@ -355,8 +355,8 @@ class RouteMultiSelect(ctk.CTkFrame):
         root._active_dropdown = self
         dark = ctk.get_appearance_mode() == "Dark"
         bg, ink, muted, border, soft, page = (
-            ("#2C2534", "#FFF1F8", "#C1ADC9", "#514056", "#48283E", "#211B28")
-            if dark else ("#FFFFFF", "#34263F", "#7B6B85", "#F0DCE8", "#FCE7F3", "#FFF8FB")
+            ("#212328", "#E8EAED", "#9AA0A8", "#33363C", "#1E2A45", "#1A1C20")
+            if dark else ("#FFFFFF", "#1F2328", "#667085", "#E2E5EA", "#E8EFFE", "#F5F6F8")
         )
         popup = self.popup = tk.Toplevel(root)
         popup.withdraw()
@@ -381,11 +381,11 @@ class RouteMultiSelect(ctk.CTkFrame):
         search_var = tk.StringVar(popup)
         search_row = tk.Frame(panel, bg=bg)
         search_row.pack(fill="x", padx=18, pady=(0, 8))
-        tk.Label(search_row, text="⌕", bg=bg, fg="#DB2777",
+        tk.Label(search_row, text="⌕", bg=bg, fg="#2563EB",
                  font=("Segoe UI", 16)).pack(side="left", padx=(0, 7))
         search = tk.Entry(search_row, textvariable=search_var, relief="flat", bg=page, fg=ink,
                           insertbackground=ink, highlightthickness=1, highlightbackground=border,
-                          highlightcolor="#DB2777", font=("Segoe UI", 11))
+                          highlightcolor="#2563EB", font=("Segoe UI", 11))
         search.pack(side="left", fill="x", expand=True, ipady=7)
         search.insert(0, "")
 
@@ -484,7 +484,7 @@ class RouteMultiSelect(ctk.CTkFrame):
                 )
                 checkbox.pack(side="left", fill="x", expand=True)
                 badge_text = "HẺM" if is_alley(item) else "ĐƯỜNG"
-                tk.Label(row, text=badge_text, bg=soft, fg="#B91C63" if not dark else "#FFADD6",
+                tk.Label(row, text=badge_text, bg=soft, fg="#1D4ED8" if not dark else "#8AB4FF",
                          font=("Segoe UI", 8, "bold"), padx=8, pady=3).pack(side="right", padx=8)
                 flat_views.append((row, item))
         update_parents()
@@ -528,8 +528,8 @@ class RouteMultiSelect(ctk.CTkFrame):
         def style_button(parent, text, command, primary=False):
             return tk.Button(
                 parent, text=text, command=command, relief="flat",
-                bg="#DB2777" if primary else soft, fg="white" if primary else ink,
-                activebackground="#BE185D" if primary else border,
+                bg="#2563EB" if primary else soft, fg="white" if primary else ink,
+                activebackground="#1D4ED8" if primary else border,
                 activeforeground="white" if primary else ink,
                 font=("Segoe UI", 9, "bold" if primary else "normal"), padx=11, pady=5,
             )
@@ -637,10 +637,10 @@ class DirectionDialog(tk.Toplevel):
         self.command = command
         dark = ctk.get_appearance_mode() == "Dark"
         bg, ink, muted, border, soft, page = (
-            ("#2C2534", "#FFF1F8", "#C1ADC9", "#514056", "#48283E", "#211B28")
-            if dark else ("#FFFFFF", "#34263F", "#7B6B85", "#F0DCE8", "#FCE7F3", "#FFF8FB")
+            ("#212328", "#E8EAED", "#9AA0A8", "#33363C", "#1E2A45", "#1A1C20")
+            if dark else ("#FFFFFF", "#1F2328", "#667085", "#E2E5EA", "#E8EFFE", "#F5F6F8")
         )
-        self._error_ink = "#FDA4AF" if dark else "#B42342"
+        self._error_ink = "#FDA29B" if dark else "#B42318"
         self._muted_ink = muted
         self.configure(bg=page)
         self.minsize(640, 430)
@@ -650,8 +650,8 @@ class DirectionDialog(tk.Toplevel):
         def button(parent, text, action, primary=False):
             return tk.Button(
                 parent, text=text, command=action, relief="flat",
-                bg="#DB2777" if primary else soft, fg="white" if primary else ink,
-                activebackground="#BE185D" if primary else border,
+                bg="#2563EB" if primary else soft, fg="white" if primary else ink,
+                activebackground="#1D4ED8" if primary else border,
                 activeforeground="white" if primary else ink, disabledforeground=muted,
                 font=("Segoe UI", 10, "bold" if primary else "normal"), padx=12, pady=5,
             )
@@ -691,7 +691,7 @@ class DirectionDialog(tk.Toplevel):
                  font=("Segoe UI", 10)).pack(side="left", padx=(0, 8))
         search = tk.Entry(search_row, textvariable=self.search_var, relief="flat", bg=page, fg=ink,
                           insertbackground=ink, highlightthickness=1, highlightbackground=border,
-                          highlightcolor="#DB2777", font=("Segoe UI", 11))
+                          highlightcolor="#2563EB", font=("Segoe UI", 11))
         search.pack(side="left", fill="x", expand=True, ipady=5)
         self.search_var.trace_add("write", lambda *_: self.refresh())
 
@@ -711,7 +711,7 @@ class DirectionDialog(tk.Toplevel):
         style.configure("Direction.Treeview.Heading", font=("Segoe UI", 10, "bold"), background=soft,
                         foreground=ink, padding=(4, 5), bordercolor=border, lightcolor=soft, darkcolor=soft)
         style.map("Direction.Treeview.Heading", background=[("active", soft)])
-        style.map("Direction.Treeview", background=[("selected", "#DB2777")], foreground=[("selected", "#FFFFFF")])
+        style.map("Direction.Treeview", background=[("selected", "#2563EB")], foreground=[("selected", "#FFFFFF")])
         shell = tk.Frame(panel, bg=border)
         shell.pack(fill="both", expand=True, padx=18)
         self.tree = ttk.Treeview(shell, columns=("route", "auto", "used"), show="headings",

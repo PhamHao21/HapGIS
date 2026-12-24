@@ -28,22 +28,47 @@ def display_name(value):
     return unicodedata.normalize("NFC", str(value).strip())
 
 
-def alley_name(value):
+_ROAD_WORD = r"(?:đường|duong|quốc lộ|quoc lo|tỉnh lộ|tinh lo|hương lộ|huong lo)"
+
+
+def _alley_qualifier(text, parent):
+    """
+    Words written beside an alley number that tell two alleys apart: "ấp Bắc" in "Hẻm 6 ấp Bắc".
+
+    The road itself (tenDuong, or anything from "Đường …" on) is not a qualifier.
+    """
+    text = " ".join(re.sub(r"[\s,;()\-–]+", " ", text or "").split())
+    road = " ".join(re.sub(r"[\s,;()\-–]+", " ", re.sub(
+        rf"^{_ROAD_WORD}\s+", "", display_name(parent), flags=re.IGNORECASE)).split())
+    if road:
+        # "ấp A" on road A names the hamlet, not the road.
+        text = re.sub(rf"(?<!\w)(?:(?:của|trên|thuộc)\s+)?(?:{_ROAD_WORD}\s+)?(?<!ấp )(?<!thôn )(?<!xóm )(?<!khu )(?<!tổ ){re.escape(road)}(?!\w)",
+                      " ", text, flags=re.IGNORECASE)
+    text = re.sub(rf"(?<!\w)(?:(?:của|trên|thuộc)\s+)?{_ROAD_WORD}(?!\w).*$", " ", text, flags=re.IGNORECASE)
+    return " ".join(text.split())
+
+
+def alley_name(value, parent=""):
     """
     tenHem for display and identity: a bare number means that alley number.
 
     18, 18.0, "18", "Hẻm18" and "hem 18" are all "Hẻm 18". 0 counts as blank, because
     numeric Shapefile columns store empty cells as 0. Other names are left as they are.
+    Words other than the road (tenDuong in `parent`) are kept, whichever side they are written:
+    "Hẻm 6 ấp Bắc" and "ấp Bắc hẻm 6" are one alley, "Hẻm 6 ấp Nam" is another.
     """
     text = display_name(value)
     match = re.fullmatch(rf"(?:{_ALLEY_WORD}\s*)?([0-9]+)(?:\.0+)?", text, re.IGNORECASE)
     if not match:
         # tenHem may repeat the road: "Đường 1A Hẻm 18", "Hẻm 18, Đường 1A" are Hẻm 18.
         match = re.fullmatch(
-            rf"(?:[^,]*?\S[\s,]+)?{_ALLEY_WORD}\s*([0-9]+)(?:[\s,]+(?![\d/])\S.*)?",
+            rf"([^,]*?\S[\s,]+)?{_ALLEY_WORD}\s*([0-9]+)([\s,]+(?![\d/])\S.*)?",
             text, re.IGNORECASE)
         if not match or ROUTE_SEPARATOR.strip() in text:
             return text
+        number = int(match.group(2))
+        extra = [_alley_qualifier(match.group(i), parent) for i in (1, 3)]
+        return " ".join([f"Hẻm {number}", *filter(None, extra)]) if number else ""
     number = int(match.group(1))
     return f"Hẻm {number}" if number else ""
 
@@ -58,12 +83,12 @@ def ngach_name(value):
     return f"Ngách {number}" if number else ""
 
 
-def alley_path(alley, ngach=""):
+def alley_path(alley, ngach="", parent=""):
     """Alley part of a route: "Hẻm 18", or "Hẻm 18 › Ngách 5" for a ngách (branch of the hẻm)."""
     text = display_name(alley)
     if not display_name(ngach) and ROUTE_SEPARATOR.strip() in text:
         text, ngach = (part.strip() for part in text.split(ROUTE_SEPARATOR.strip(), 1))
-    alley, ngach = alley_name(text), ngach_name(ngach)
+    alley, ngach = alley_name(text, parent), ngach_name(ngach)
     return f"{alley}{ROUTE_SEPARATOR}{ngach}" if ngach else alley
 
 
@@ -112,14 +137,14 @@ def validate_route_schema(houses, roads):
 
 
 def route_key(parent, alley="", ngach=""):
-    return normalize_name(parent), normalize_name(alley_path(alley, ngach))
+    return normalize_name(parent), normalize_name(alley_path(alley, ngach, parent))
 
 
 def route_key_series(table, hierarchical):
     parents = table[FIELD_ROUTE].map(normalize_name)
     if hierarchical:
-        alleys = [normalize_name(alley_path(alley, ngach))
-                  for alley, ngach in zip(table[FIELD_ALLEY], _ngach_values(table))]
+        alleys = [normalize_name(alley_path(alley, ngach, parent))
+                  for alley, ngach, parent in zip(table[FIELD_ALLEY], _ngach_values(table), table[FIELD_ROUTE])]
     else:
         alleys = [""] * len(table)
     return pd.Series(list(zip(parents, alleys)), index=table.index, dtype="object")
@@ -127,7 +152,7 @@ def route_key_series(table, hierarchical):
 
 def route_label(parent, alley="", ngach=""):
     parent = display_name(parent)
-    alley = alley_path(alley, ngach)
+    alley = alley_path(alley, ngach, parent)
     return f"{parent}{ROUTE_SEPARATOR}{alley}" if alley else parent
 
 
@@ -151,7 +176,7 @@ def build_route_catalog(houses, roads):
             _ngach_values(table) if hierarchical else [""] * len(table),
         ):
             if key in common:
-                displays.setdefault(key, (display_name(parent), alley_path(alley, ngach)))
+                displays.setdefault(key, (display_name(parent), alley_path(alley, ngach, parent)))
 
     grouped = {}
     for key in common:

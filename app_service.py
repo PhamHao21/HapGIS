@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
 
 import os
+import re
 import geopandas as gpd
 import numpy as np
 import pandas as pd
 import pyogrio
 import shapely
-from alley_numbering import parse_alley_name, prepare_alleys
+from alley_numbering import (
+    cac_khe_ho, do_dai, loi_vi_tri_thua, mo_ta_vong, parse_alley_name, prepare_alleys, toa_do,
+)
 from route_catalog import (
-    FIELD_ALLEY,
+    ROUTE_SEPARATOR, FIELD_ALLEY,
     FIELD_NGACH,
     ngach_name,
     build_route_catalog,
@@ -391,9 +394,12 @@ def kiem_tra_tim_duong(houses, roads, house_keys, road_keys, common):
     kieu = {key: kieu_hinh_hoc_tuyen(geometries[pos]) for key, pos in vi_tri.items()}
     ten = {key: _ten_tuyen(roads.iloc[pos[0]]) or "không tên" for key, pos in vi_tri.items()}
 
+    cho = {}  # {khóa tuyến: vị trí chỗ đứt hoặc vòng} để ghi kèm ví dụ
+
     def lap(keys):
         keys = sorted(keys, key=lambda k: ten[k].casefold())
-        return f"{len(keys):,} tuyến", "; ".join(ten[k] for k in keys[:OVERLAP_EXAMPLE_LIMIT])
+        return f"{len(keys):,} tuyến", "; ".join(
+            ten[k] + (f" ({cho[k]})" if cho.get(k) else "") for k in keys[:OVERLAP_EXAMPLE_LIMIT])
 
     errors, warnings = [], []
     lan = [key for key, value in kieu.items() if value == KIEU_LAN]
@@ -441,10 +447,14 @@ def kiem_tra_tim_duong(houses, roads, house_keys, road_keys, common):
         dau_cut[key] = _dau_cut(lines)
         if any(tim["lines"][i].is_closed for i in manh_co_thua):
             vong.append(key)
+            cho[key] = mo_ta_vong([tim["lines"][i] for i in manh_co_thua if tim["lines"][i].is_closed])
         if any(cum in cum_co_thua for cum in tim["nut_nhanh"]):
             nhanh.append(key)
         if len(cum_co_thua) > 1:
             roi.append(key)
+            _, ho, _, diem = max(cac_khe_ho(lines, [c for c in tim["cum"] if c in cum_co_thua]),
+                                 key=lambda khe: khe[1])
+            cho.setdefault(key, f"hở {do_dai(ho)} tại {toa_do(diem)}")
     for keys, message in (
         (rong, "polyline có độ dài 0"),
         (vong, "polyline khép kín thành vòng (vòng xoay) ở đoạn có thửa; chưa hỗ trợ"),
@@ -504,6 +514,25 @@ def huong_cac_tuyen(houses, roads):
 
 def xem_huong_nguon(house_path, house_layer, road_path, road_layer):
     return huong_cac_tuyen(doc_nguon(house_path, house_layer), doc_nguon(road_path, road_layer))
+
+
+def _hem_cung_so_khac_ten(house_only, road_keys):
+    """Hẻm của thửa không có đường cùng tên nhưng lớp đường có hẻm cùng số ghi khác phần chữ."""
+    def ten_hem(key):
+        return key[1].split(ROUTE_SEPARATOR)[0]
+
+    def so(key):
+        match = re.match(r"hẻm \d+(?!\S)", ten_hem(key))
+        return (key[0], match.group()) if match else None
+
+    theo_so = {}
+    for key in road_keys - house_only:
+        if so(key):
+            theo_so.setdefault(so(key), set()).add(ten_hem(key))
+    vi_du = dict.fromkeys(
+        f"thửa ghi '{ten_hem(key)}', đường ghi '{sorted(theo_so[so(key)])[0]}'"
+        for key in sorted(house_only) if so(key) in theo_so and ten_hem(key) not in theo_so[so(key)])
+    return "; ".join(list(vi_du)[:OVERLAP_EXAMPLE_LIMIT])
 
 
 def _kiem_tra_huong_tuyen(houses, roads, house_keys, road_keys, keys, huong_tuyen):
@@ -606,7 +635,11 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None,
     if unmatched:
         examples = "; ".join(" › ".join(part for part in key if part) for key in sorted(unmatched)[:5])
         count = int(house_keys.isin(unmatched).sum())
-        report["warnings"].append(f"{count:,} thửa không khớp đường, được giữ lại nhưng không có số nhà mới. Ví dụ: {examples}.")
+        text = f"{count:,} thửa không khớp đường, được giữ lại nhưng không có số nhà mới. Ví dụ: {examples}."
+        gan_giong = _hem_cung_so_khac_ten(unmatched, set(route_key_series(roads, hierarchical)))
+        if gan_giong:
+            text += f" Tên hẻm ở hai lớp phải ghi giống nhau: {gan_giong}."
+        report["warnings"].append(text)
     if crs_ok:
         overlap_errors, overlap_warnings = kiem_tra_chong_lan_duong(
             selected_h, selected_r, house_keys, road_keys, common)
@@ -632,6 +665,18 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None,
         report["alley_routes"] = rows
         report["_alley_contexts"] = contexts
         report["errors"].extend(errors)
+        for key, context in contexts.items():
+            # Báo hết các thửa không xếp được thứ tự ngay ở bước kiểm tra, không đợi tới lúc đánh số.
+            report["errors"].extend(loi_vi_tri_thua(selected_h[house_keys == key], context))
+        cung_so = {}
+        for key, context in contexts.items():
+            if context.prefix:
+                cung_so.setdefault((key[0], context.prefix), []).append(context.name)
+        for (_, so), names in cung_so.items():
+            if len(names) > 1:
+                report["warnings"].append(
+                    f"{'; '.join(names)}: cùng số {so} trên một đường nên số nhà của các hẻm này trùng nhau "
+                    f"({so}/1, {so}/2…); phân biệt bằng tên hẻm.")
         if tu_so_hem:
             cho_so = {context.name: (context.khoa_cha or (normalize_name(context.parent_name), ""))
                       for context in contexts.values() if not context.prefix}
@@ -646,7 +691,7 @@ def kiem_tra_du_lieu(houses, roads, tuyen="", route_keys=None, huong_tuyen=None,
                 loai = "hẻm" if cha[1] else "đường chính"
                 report["errors"].append(
                     f"{label}: cần chọn cả {loai} để lấy số căn đầu {'ngách' if cha[1] else 'hẻm'}. "
-                    f"Hãy tích thêm {label}, hoặc bỏ tích Tự lấy số hẻm theo căn đầu hẻm.")
+                    f"Hãy tích thêm {label}, hoặc tắt Tự lấy số hẻm theo căn đầu hẻm.")
             so_hem = len(set(cho_so) - ngach)
             so_ngach = len(set(cho_so) & ngach)
             if so_hem:
@@ -695,7 +740,7 @@ TRUONG_THUA_DAU_RA = [
     "maDVHCXa", "maDVHCTinh", "tenToaNha", "loaiCongTr", "capDuong", "trucDuong", "viTri",
     "huongNha", "traiPhai", "toaDoX", "toaDoY", "huong",
 ]
-# Trường rà soát (ô tích Thêm trường rà soát): lý do cần rà, tên hẻm/ngách theo số mới.
+# Trường rà soát (công tắc Thêm trường rà soát): lý do cần rà, tên hẻm/ngách theo số mới.
 TRUONG_RA_SOAT = ["canRaSoat", "tenHemMoi", "tenNgachMoi"]
 # Trường của bộ cũ: dữ liệu cũ còn ghi tên này thì giá trị được chép sang trường mới còn trống.
 TRUONG_CU = {

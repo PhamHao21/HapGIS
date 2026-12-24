@@ -1,3 +1,45 @@
+HAPGIS v1.6.2 - RELEASE NOTES
+
+Hẻm trùng số khác ấp:
+- tenHem ghi Hẻm 6 ấp Bắc, Hẻm 6 ấp Nam (hoặc ấp Bắc hẻm 6, ấp Nam hẻm 6) nay là hai hẻm riêng. Trước đây tool chỉ
+  lấy số 6 nên gộp thành một hẻm và báo đoạn rời. Cả hai vẫn ra 6/1, 6/2…, Kiểm tra dữ liệu có lưu ý số trùng.
+- Tên có kèm đường (Đường 1A Hẻm 18, Huyện 07 Hẻm 5 trên tuyến Huyện 07) vẫn hiểu là Hẻm 18, Hẻm 5 như cũ.
+- Lưu ý khi nâng cấp: phần chữ thêm phải ghi giống nhau ở lớp thửa và lớp đường. Một lớp ghi Hẻm 6, lớp kia ghi
+  Hẻm 6 ấp Bắc thì không còn khớp; Kiểm tra dữ liệu chỉ ra cặp tên bị lệch.
+
+HAPGIS v1.6.1 - RELEASE NOTES
+
+Báo lỗi hẻm rõ hơn (hẻm vẽ bằng tim đường):
+- "Đoạn rời" ghi số khúc, độ hở, tọa độ X/Y và nguyên nhân: vẽ chưa dính, thiếu đoạn giữa, hai hẻm khác nhau
+  ghi trùng tên, hoặc mẩu tim thừa.
+- "Có vòng" ghi vị trí vòng, phân biệt vòng thật với hai nét vẽ gần trùng nhau.
+- Không tìm thấy miệng hẻm hoặc nhiều đầu tim gần đường cha: ghi tọa độ từng đầu tim.
+- "Cùng vị trí dọc hẻm" ghi số thửa/tờ, tọa độ và nguyên nhân: tim ngắn hơn dãy nhà, thửa vẽ chồng, thửa phía sau.
+  Lỗi này nay hiện ngay ở Kiểm tra dữ liệu, liệt kê đủ mọi hẻm thay vì dừng ở hẻm đầu tiên.
+- Cảnh báo tim đường chính bị đứt và lỗi vòng xoay cũng kèm vị trí.
+- Hộp thoại Lỗi xử lý hiện tối đa 6 lỗi, Nhật ký có đủ.
+
+Sửa lỗi:
+- Nhánh rẽ hở không quá 10 cm so với giữa thân hẻm bị báo đoạn rời: nay tự nối khi tính và ghi lưu ý.
+
+HAPGIS v1.6 - RELEASE NOTES
+
+Giao diện mới:
+- Thanh bên trái theo 3 bước Dữ liệu, Chọn tuyến, Lưu kết quả; bước xong hiện dấu ✓, bấm để tới đúng ô.
+  Quy tắc dữ liệu, Nhật ký và công tắc Giao diện tối nằm cuối thanh bên.
+- Bảng màu trung tính một màu nhấn xanh dương, có cả giao diện tối. Ô tích đổi thành công tắc.
+- Nút GPKG / SHP cạnh ô nơi lưu đổi đuôi file kết quả.
+- Thanh cuối luôn hiện trạng thái, Mở thư mục, Xem bản đồ, Kiểm tra dữ liệu, Bắt đầu đánh số.
+- Chuyển sáng/tối đổi cả cửa sổ một lần, không còn ẩn/hiện cửa sổ hay chớp từng ô.
+
+Bản đồ xem trước:
+- Mục Bản đồ vẽ dữ liệu gốc hoặc file kết quả vừa xuất, không cần phần mềm GIS.
+- Kết quả tô màu: xanh đã có số, vàng cần rà soát, đỏ chưa có số; thống kê có số trùng trên cùng đường.
+- Kéo để di chuyển, cuộn chuột để phóng, bấm vào thửa xem tuyến, traiPhai, tenHemMoi, canRaSoat.
+- Vẽ được thửa polygon và điểm nhà; nhãn số nhà tự hiện khi phóng đủ gần.
+
+Phần đánh số không thay đổi so với v1.5.
+
 HAPGIS v1.5 - RELEASE NOTES
 
 Trường đầu ra theo cấu trúc thuộc tính mới (cauTrucDuLieuDanhSoNha.xlsx):
