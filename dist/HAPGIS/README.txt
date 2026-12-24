@@ -1,5 +1,5 @@
 ============================================================
-HAPGIS v1.5
+HAPGIS v1.6.2
 CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 ============================================================
 
@@ -19,6 +19,7 @@ CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
 - Tạo thứ tự địa chỉ và sinh số nhà chẵn / lẻ.
 - Hỗ trợ quan hệ tenDuong–tenHem và dữ liệu cũ; tìm miệng hẻm và ghép số như 236/1.
 - Xem trước mẫu số dưới dropdown; báo cáo hẻm có bảng nhỏ cuộn được.
+- Màn hình Bản đồ xem trước dữ liệu gốc và kết quả: tô màu theo trạng thái, bấm vào thửa để xem thông tin.
 - Xuất GeoPackage (.gpkg) hoặc Shapefile (.shp).
 
 2. DỮ LIỆU YÊU CẦU
@@ -34,6 +35,8 @@ CÔNG CỤ ĐÁNH SỐ NHÀ TỰ ĐỘNG
   ví dụ Hẻm 17 Đường Quyết Thắng.
 - tenHem ghi mỗi số cũng được: 18, Hẻm18, hem 18 đều hiểu là Hẻm 18 (cột kiểu chữ hoặc kiểu số; số 0 coi như
   để trống). Ngõ 18, Kiệt 18 và tên có kèm đường như Đường 1A Hẻm 18, Hẻm 18, Đường 1A cũng hiểu là Hẻm 18.
+  Phần chữ khác tên đường được giữ để phân biệt: Hẻm 6 ấp Bắc và Hẻm 6 ấp Nam là hai hẻm riêng, cùng ra 6/1, 6/2…
+  (có lưu ý số trùng); ấp Bắc hẻm 6 cũng là Hẻm 6 ấp Bắc. Tên hẻm ở lớp thửa và lớp đường phải ghi giống nhau.
   Cột tenDuong của dữ liệu cũ không có tenHem thì vẫn phải bắt đầu bằng Hẻm/Hem và dấu cách.
 - tenNgach là trường tùy chọn cho ngách (nhánh tẽ ra từ hẻm), xem mục NGÁCH bên dưới.
 - Khóa tuyến là bộ (tenDuong, tenHem, tenNgach), nên Hẻm 1 của hai đường cha không bị nhập chung.
@@ -80,9 +83,10 @@ Bước 4: Cây tuyến tự tải sau khi chọn đủ hai lớp hợp lệ.
         Khi đổi nguồn hoặc layer, cần chọn lại giá trị; lớp thiếu tenDuong sẽ bị chặn.
         Muốn đánh từ đầu kia của đường: bấm Đảo chiều… (xem mục ĐẢO CHIỀU / CHỌN HƯỚNG).
 Bước 5: Nhấn Kiểm tra dữ liệu, đọc các lỗi/lưu ý và chọn nơi lưu kết quả.
-Bước 6: Nhấn Bắt đầu đánh số ở thanh cuối cửa sổ; nhấn Nhật ký để mở/thu gọn log.
-        Có thể chuyển giao diện Sáng / Tối / Hệ thống trên thanh đầu trang.
-        Nút Quy tắc luôn có ở thanh công cụ. Các bảng dài đều có thể cuộn.
+Bước 6: Nhấn Bắt đầu đánh số ở thanh cuối cửa sổ; nhấn Nhật ký ở thanh bên để mở/thu gọn log.
+        Thanh bên trái có 3 bước Dữ liệu, Chọn tuyến, Lưu kết quả: bước xong hiện dấu ✓, bấm vào để tới ô đó.
+        Công tắc Giao diện tối và nút Quy tắc dữ liệu ở cuối thanh bên. Các bảng dài đều có thể cuộn.
+Bước 7: Bấm Xem bản đồ (thanh cuối) hoặc Bản đồ (thanh bên) để xem kết quả (xem mục BẢN ĐỒ XEM TRƯỚC).
         Kiểm tra đầu vào cũng tự chạy trước thuật toán; không tự sửa CRS hay hình học nguồn.
 
 4. ĐỊNH DẠNG ĐẦU RA KHUYẾN NGHỊ
@@ -100,8 +104,9 @@ Trường thửa đất xuất theo đúng thứ tự cấu trúc thuộc tính 
 - Dữ liệu theo bộ trường cũ: maDinhDanhThua, tenThon, maXa, maTinh, loaiCongTrinh được chép sang
   maDinhDanh, tenAp, maDVHCXa, maDVHCTinh, loaiCongTr khi trường mới còn trống.
 - Các trường khác của nguồn (vd soNhaCu, Id) được giữ, xếp sau cùng.
-Ô "Thêm trường rà soát" (ô 03, mặc định tích) thêm canRaSoat, tenHemMoi, tenNgachMoi ngay sau huong.
-Bỏ tích thì file kết quả chỉ có các trường theo cấu trúc; nhật ký vẫn báo số thửa cần rà.
+Công tắc "Thêm trường rà soát" (ô Lưu kết quả, mặc định bật) thêm canRaSoat, tenHemMoi, tenNgachMoi ngay sau huong.
+Tắt thì file kết quả chỉ có các trường theo cấu trúc; nhật ký vẫn báo số thửa cần rà.
+Nút GPKG / SHP cạnh ô nơi lưu đổi đuôi file kết quả.
 canRaSoat ghi lý do thửa cần rà lại trên bản đồ, trống = không có gì đáng nghi:
   "Cách <tuyến> N m, nằm dọc <tuyến khác>"  -> thửa nằm dọc đường khác, thường ghi sai tenDuong;
   "Cách <tuyến> N m, nằm sau đầu cụt tim"   -> tim đường thiếu đoạn hoặc thửa ghi sai tenDuong;
@@ -132,6 +137,15 @@ QUY TẮC HẺM
   là cảnh báo và không được dùng để thay thế miệng hẻm.
 - Thiếu đường cha, nhiều miệng phù hợp, vòng, đoạn rời hoặc hẻm cấp 2 chỉ nối qua hẻm khác vẫn
   chặn ghi file vì không xác định được một gốc đánh số duy nhất.
+- Nhánh rẽ vẽ hở không quá 10 cm so với thân hẻm được tự nối khi tính (có lưu ý), không sửa file nguồn.
+- Báo lỗi hẻm tim ghi rõ vị trí X, Y (dán vào Go To XY của ArcGIS), nguyên nhân và cách sửa:
+  "vẽ chưa dính"                 -> hở dưới 1 m: bật snap, nối đầu tim lại;
+  "thiếu đoạn tim ở giữa"        -> hở từ 1 m: vẽ thêm đoạn nối;
+  "miệng riêng ra đường cha"     -> có thể hai hẻm khác nhau ghi trùng tên: đặt tên riêng ở cả hai lớp;
+  "mẩu tim thừa"                 -> đoạn dưới 1 m nằm rời: xóa;
+  "có vòng", "gần trùng nhau"    -> tim khép kín hoặc vẽ hai nét: bỏ bớt một cạnh/một nét;
+  "quá điểm cuối tim hẻm"        -> từ 2 thửa cùng bên nằm sau cuối tim: kéo dài tim qua hết thửa cuối;
+  "chồng hoặc trùng lên nhau"    -> thửa vẽ dư: xóa bớt.
 - Chỉ hình học của tuyến đã chọn và đường cha cần dùng mới được kiểm tra; lỗi của tuyến không liên quan
   không chặn lượt chạy. Lỗi của hẻm đang chọn hoặc đường cha của nó vẫn chặn trước khi ghi file.
 - Dấu / là quy cách hiển thị theo yêu cầu dữ liệu. Quy định về chiều, trái lẻ/phải chẵn tham chiếu Điều 6–7,
@@ -195,9 +209,18 @@ Hẻm thông hai đường (hai đầu đều chạm đường lớn) - miệng 
 - Cột huong ghi hướng đã dùng; nhật ký ghi các tuyến đã đổi hướng. Đổi nguồn dữ liệu thì lựa chọn bị xóa.
 - Hẻm không đảo được, luôn đánh từ miệng hẻm. Hướng tự động theo quy định; chỉ đổi khi có lý do.
 
+BẢN ĐỒ XEM TRƯỚC
+- Mở bằng mục Bản đồ ở thanh bên hoặc nút Xem bản đồ. Cần chọn đủ hai lớp có tenDuong.
+- Dữ liệu gốc: vẽ thửa (hoặc điểm nhà) và đường để xem trước khi chạy. Kết quả: đọc file vừa xuất,
+  tô xanh = đã có số, vàng = canRaSoat có ghi, đỏ = chưa có số. Thống kê có thêm số trùng trên cùng đường.
+- Kéo chuột để di chuyển, cuộn chuột hoặc + / − để phóng, ⤢ để về toàn cảnh. Nhãn số nhà tự hiện khi
+  phóng đủ gần. Bật/tắt lớp Thửa, Đường, Số nhà ở thanh công cụ.
+- Bấm vào một thửa để xem tuyến, traiPhai, tenHemMoi, canRaSoat… Bản đồ chỉ đọc, không sửa dữ liệu.
+- Khung nhìn ban đầu ôm lớp thửa. Đổi nguồn dữ liệu thì kết quả cũ không còn hiện trên bản đồ.
+
 TỰ LẤY SỐ HẺM THEO CĂN ĐẦU HẺM (tùy chọn)
 - Dùng khi hẻm chưa có số. Đặt tên tạm cho hẻm, khác nhau trong cùng một đường và không bắt đầu bằng số
-  (Hẻm A, Hẻm B, Hẻm A1.4…), ghi giống nhau ở tenHem của lớp thửa và lớp đường. Tích ô
+  (Hẻm A, Hẻm B, A1, B0, Hẻm A1.4…), ghi giống nhau ở tenHem của lớp thửa và lớp đường. Bật công tắc
   Tự lấy số hẻm theo căn đầu hẻm ở ô Chọn tuyến rồi chạy một lần.
 - Tool đánh đường chính trước (đã tính Đảo chiều và soNhaCu), sau đó lấy số của căn đứng ngay trước miệng hẻm,
   cùng phía với hẻm, theo chiều đánh số: căn đó là 18 thì nhà trong hẻm ra 18/1, 18/2…
@@ -206,7 +229,7 @@ TỰ LẤY SỐ HẺM THEO CĂN ĐẦU HẺM (tùy chọn)
 - tenHem trong file kết quả giữ nguyên tên nguồn; cột tenHemMoi ghi tên theo số mới (vd Hẻm 18).
   Nhật ký liệt kê từng hẻm đã lấy số nào.
 - Hẻm đã có số trong tên (Hẻm 24) giữ nguyên số đó. Hẻm có tên riêng không số (Hẻm Nam Long) cũng được lấy số.
-- Phải chọn cả đường chính trong phạm vi chạy. Không tích ô này thì kết quả như cũ.
+- Phải chọn cả đường chính trong phạm vi chạy. Không bật công tắc này thì kết quả như cũ.
 
 NGÁCH (tenNgach, nhánh tẽ ra từ hẻm)
 - Theo Điều 3 VBHN 05/VBHN-BXD, ngách là lối đi có một đầu thông ra ngõ (hẻm), không thông thẳng ra đường.
@@ -214,10 +237,10 @@ NGÁCH (tenNgach, nhánh tẽ ra từ hẻm)
   tenNgach trống. Ví dụ ngách 5 của Hẻm 18 đường A: tenDuong = Đường A, tenHem = 18, tenNgach = 5.
   tenNgach ghi 5, Ngách 5 hay ngach5 đều hiểu là Ngách 5; cả hai lớp phải cùng có trường tenNgach.
 - Số nhà: ngách ghi số thì nối sau số hẻm: Hẻm 18 · Ngách 5 → 18/5/1, 18/5/2…
-- Ngách chưa có số (tên tạm như Ngách A) và tích Tự lấy số hẻm theo căn đầu hẻm: lấy số căn trên hẻm đứng ngay
+- Ngách chưa có số (tên tạm như Ngách A) và bật Tự lấy số hẻm theo căn đầu hẻm: lấy số căn trên hẻm đứng ngay
   trước miệng ngách, cùng phía (căn 18/8 → 18/8/1, 18/8/2…), đúng Điều 7 khoản 2. Cột tenNgachMoi ghi tên mới
   (vd Ngách 18/8). Không có căn đứng trước, hai ngách trùng số, hẻm cha chưa có số: ghi vào canRaSoat.
-- Hẻm cha chưa có số thì ngách chờ hẻm lấy số xong mới lấy số. Không tích ô tự lấy số mà hẻm cha không có số
+- Hẻm cha chưa có số thì ngách chờ hẻm lấy số xong mới lấy số. Không bật tự lấy số mà hẻm cha không có số
   thì ngách chỉ ghi số ngách (5/1, 5/2…) và ghi vào canRaSoat.
 - Miệng ngách là đầu ngách chạm hẻm cha: tim ngách phải có đầu cách tim hẻm tối đa 20 m; polygon ngách phải
   chạm polygon hẻm. Đánh từ miệng ngách vào, trái lẻ phải chẵn, như hẻm.
@@ -257,11 +280,11 @@ GIỮ SỐ NHÀ CÓ SẴN (trường soNhaCu, tùy chọn)
 - Trường soNhaCu được giữ trong file kết quả để đối chiếu với soNha_ht.
 
 5. PHIÊN BẢN
-HAPGIS v1.5
+HAPGIS v1.6.2
 Tác giả: Phạm Gia Hào
 
 6. PHẠM VI KIỂM THỬ
-Phiên bản 1.5 đã được kiểm thử trên bộ dữ liệu hiện tại của dự án (Phong Điền, Châu Văn Liêm).
+Phiên bản 1.6.2 đã được kiểm thử trên bộ dữ liệu hiện tại của dự án (Phong Điền, Châu Văn Liêm).
 Một số hình học đặc biệt như vòng xuyến / vòng xoay chưa được kiểm thử đầy đủ.
 Nhánh đánh hẻm có kiểm thử tổng hợp cho nhiều hướng, hẻm rẽ góc/chữ U, mạng phân nhánh,
 hai đầu thông đường, polygon nhiều mảnh liền nhau, tọa độ lớn, lỗi hình học/miệng hẻm và xuất GPKG/Shapefile.
