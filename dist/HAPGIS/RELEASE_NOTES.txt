@@ -1,3 +1,12 @@
+HAPGIS v1.6.3 - RELEASE NOTES
+
+Sửa lỗi:
+- Hẻm có nhánh hở dưới 10 cm vẽ bằng PolylineZ (đường có cao độ) báo "both points must have the same number of
+  dimensions" (lỗi có từ v1.6.1).
+- Từ 2 nhà cùng bên nằm quanh cuối hẻm cụt không còn chặn lượt chạy: xếp theo khoảng cách tới điểm cuối tim và
+  ghi lưu ý để xem lại.
+- Cảnh báo tim đường chính "đứt, hở 0 cm" khi đầu tim đã chạm đoạn khác: nay tính là rẽ nhánh.
+
 HAPGIS v1.6.2 - RELEASE NOTES
 
 Hẻm trùng số khác ấp:
